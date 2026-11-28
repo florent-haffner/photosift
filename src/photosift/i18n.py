@@ -59,6 +59,11 @@ FR = {
     "WhatsApp media": "médias WhatsApp",
     "screenshots mixed in": "captures mélangées aux photos",
     "flat folder": "dossier à plat",
+    "{n} photos already known from an earlier cleanup: not read again": "{n} photos déjà connues d'un tri précédent : pas relues",
+    "{n} Claude verdicts reused from earlier cleanups": "{n} verdicts de Claude repris des tris précédents",
+    "{n} photos you kept last time are kept again": "{n} photos que vous aviez gardées la dernière fois sont gardées à nouveau",
+    "Targeted backup: the files about to change will be archived right before applying": "Sauvegarde ciblée : les fichiers qui vont changer seront archivés juste avant l'application",
+    "Backing up the {n} files about to change": "Sauvegarde des {n} fichiers qui vont changer",
     "{n} RAW files are paired with their JPEG: they will be judged together": "{n} fichiers RAW sont associés à leur JPEG : ils seront jugés ensemble",
 }
 

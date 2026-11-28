@@ -31,6 +31,11 @@ SKIP_DIRS = {
     "System Volume Information",
     ".thumbnails",
     "#recycle",
+    "#snapshot",  # Synology Btrfs snapshots
+    "@Recycle",  # QNAP recycle bin
+    "@Recently-Snapshot",
+    ".@__thumb",  # QNAP thumbnails
+    "@__thumb",
     ".git",
 }
 

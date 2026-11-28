@@ -183,3 +183,63 @@ def test_api(home, library, tmp_path, fake_claude):
     assert client.post(f"/api/jobs/{job_id}/undo", headers=h).json()["failed"] == 0
     assert client.delete(f"/api/jobs/{job_id}", headers=h).status_code == 200
     assert client.get(f"/api/jobs/{job_id}").status_code == 404
+
+
+def test_second_cleanup_reuses_memory(home, library, tmp_path, fake_claude):
+    """Maintaining a library: the next cleanup only reads and sends to Claude what it has never seen."""
+    manager = JobManager()
+    first = run(manager, library, tmp_path, vision="all", backup="none")
+    assert fake_claude
+    ctx = manager.context(first)
+    receipt = ctx.catalog.items("rel='DCIM/100APPLE/IMG_1600.JPG'")[0]
+    ctx.catalog.set_user_decision([receipt["id"]], "keep")  # the user keeps the receipt Claude flagged
+    manager.apply(first.id, {"mode": "trash"})
+    wait_for(first, ("done", "error"))
+
+    # a new photo arrives, then the monthly cleanup runs again
+    shutil.copy(library / "DCIM/100APPLE/IMG_1005.JPG", library / "DCIM/100APPLE/IMG_9999.JPG")
+    (library / "DCIM/100APPLE/IMG_9999.JPG").write_bytes((library / "DCIM/100APPLE/IMG_9999.JPG").read_bytes() + b"new")
+    fake_claude.clear()
+    second = run(manager, library, tmp_path, vision="all", backup="none")
+    assert second.status == "review"
+    ctx2 = manager.context(second)
+    new = ctx2.catalog.items("rel='DCIM/100APPLE/IMG_9999.JPG'")[0]
+    assert fake_claude == [new["id"]], "only the new photo goes to Claude"
+    logs = " ".join(line["msg"] for line in second.logs)
+    assert "already known" in logs and "verdicts reused" in logs
+    again = ctx2.catalog.items("rel='DCIM/100APPLE/IMG_1600.JPG'")[0]
+    assert again["decision"] == "keep" and again["category"] == "document", "the user's keep is remembered"
+
+
+def test_targeted_backup_only_archives_changes(home, library, tmp_path, fake_claude):
+    import zipfile
+
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="all", backup="changes")
+    assert not (tmp_path / "backups").exists(), "nothing is archived before the user applies"
+    to_delete = {r["rel"] for r in manager.context(job).catalog.items("decision='delete'")}
+    manager.apply(job.id, {"mode": "delete", "confirm_no_backup": False})
+    wait_for(job, ("done", "error"))
+    assert job.status == "done", job.record.get("error")
+    archive = next((tmp_path / "backups").glob("*.zip"))
+    with zipfile.ZipFile(archive) as zf:
+        assert set(zf.namelist()) == to_delete
+    assert not any((library / rel).exists() for rel in to_delete)
+
+
+def test_synology_thumbnail_fallback(home, library, tmp_path, monkeypatch):
+    from PIL import Image
+
+    from photosift import pipeline
+
+    monkeypatch.setattr(pipeline, "ffmpeg_available", lambda: False)
+    monkeypatch.setattr(pipeline, "video_frame", lambda *a: None)
+    thumb = library / "DCIM/100APPLE/@eaDir/IMG_1700.MOV/SYNOPHOTO_THUMB_XL.jpg"
+    thumb.parent.mkdir(parents=True)
+    Image.new("RGB", (640, 360), (20, 120, 200)).save(thumb)
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="off", backup="none")
+    rels = {r["rel"]: r for r in manager.context(job).catalog.items()}
+    assert not any("@eaDir" in rel for rel in rels), "NAS system folders are not part of the library"
+    if "DCIM/100APPLE/IMG_1700.MOV" in rels:
+        assert rels["DCIM/100APPLE/IMG_1700.MOV"]["thumb"], "the NAS preview stands in for ffmpeg"

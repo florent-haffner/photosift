@@ -24,6 +24,7 @@ from .catalog import Catalog
 from .config import JobSettings
 from .heuristics import analyse, hamming
 from .i18n import tr
+from .library import Library
 from .media import (
     date_from_name,
     ffmpeg_available,
@@ -52,6 +53,7 @@ class Ctx:
     report: Callable[[str, int, int, str], None] = lambda step, done, total, msg: None
     log: Callable[[str], None] = lambda msg: None
     cancel_flag: list[bool] = field(default_factory=lambda: [False])
+    library: Library | None = None
 
     def t(self, text: str, **kw) -> str:
         return tr(self.lang, text, **kw)
@@ -101,6 +103,11 @@ def run_backup(ctx: Ctx) -> dict:
     existing = ctx.catalog.get_meta("backup")
     if existing and Path(existing.get("path", "")).exists():
         return existing
+    if ctx.settings.backup == "changes":
+        ctx.log(ctx.t("Targeted backup: the files about to change will be archived right before applying"))
+        result = {"deferred": True}
+        ctx.catalog.set_meta("backup", result)
+        return result
     if ctx.settings.backup == "none":
         ctx.log(ctx.t("Backup skipped (disabled in the settings)"))
         result = {"skipped": True}
@@ -226,9 +233,22 @@ def analyse_all(ctx: Ctx, workers: int = 6) -> dict:
     ctx.report("analyse", done, total, ctx.t("Reading photos…"))
     pending: list[tuple[int, dict]] = []
 
+    reused = [0]
+
     def work(row: dict) -> tuple[int, dict]:
         if ctx.cancelled():
             return row["id"], {}
+        if ctx.library and ctx.settings.reuse:
+            cached = ctx.library.analysis(row["rel"], row["size"], row["mtime"], ctx.lang)
+            if cached and (
+                not cached.get("thumb") or ctx.library.restore_thumbs(cached["sha1"], row["id"], ctx.thumbs)
+            ):
+                reused[0] += 1
+                return row["id"], {
+                    **cached,
+                    "analysed": 1,
+                    "thumb": f"{row['id']}.jpg" if cached.get("thumb") else None,
+                }
         try:
             return row["id"], analyse_one(ctx, row)
         except Exception as exc:  # unreadable or corrupt file: keep it, report it
@@ -255,6 +275,8 @@ def analyse_all(ctx: Ctx, workers: int = 6) -> dict:
                 )
             ctx.check()
     ctx.catalog.update_many(pending)
+    if reused[0]:
+        ctx.log(ctx.t("{n} photos already known from an earlier cleanup: not read again", n=f"{reused[0]:,}"))
     errors = ctx.catalog.scalar("SELECT COUNT(*) FROM items WHERE error IS NOT NULL")
     if errors:
         ctx.log(ctx.t("{n} files could not be read; they are kept untouched", n=errors))
@@ -281,6 +303,7 @@ def analyse_one(ctx: Ctx, row: dict) -> dict:
         try:
             info = probe_video(local) if local else probe_video(Path("/nonexistent"))
             img = video_frame(local, info.duration) if local else None
+            img = img or nas_thumbnail(ctx, rel)
         finally:
             if tmp:
                 Path(tmp.name).unlink(missing_ok=True)
@@ -295,6 +318,10 @@ def analyse_one(ctx: Ctx, row: dict) -> dict:
             data = src.read()
         sha.update(data)
         img, info = read_raw_file(data) if kind == "raw" else read_image(data)
+        if img is None:
+            img = nas_thumbnail(ctx, rel)
+            if img is not None:
+                info.width, info.height = info.width or img.width, info.height or img.height
         fields.update(camera=info.camera, software=info.software)
 
     taken, source = info.taken_at, info.date_source
@@ -330,6 +357,24 @@ def analyse_one(ctx: Ctx, row: dict) -> dict:
 
 
 # --- 4. Duplicates -------------------------------------------------------------------------------------------
+
+
+NAS_THUMBS = ("SYNOPHOTO_THUMB_XL.jpg", "SYNOPHOTO_THUMB_L.jpg", "SYNOPHOTO_THUMB_M.jpg")
+
+
+def nas_thumbnail(ctx: Ctx, rel: str) -> Image.Image | None:
+    """The preview a Synology NAS already made (`@eaDir/<file>/SYNOPHOTO_THUMB_XL.jpg`), if any."""
+    p = PurePosixPath(rel)
+    for name in NAS_THUMBS:
+        candidate = (p.parent / "@eaDir" / p.name / name).as_posix().removeprefix("./")
+        try:
+            with ctx.source.open(candidate) as fh:
+                img = Image.open(io.BytesIO(fh.read()))
+                img.load()
+                return img.convert("RGB")
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def find_duplicates(ctx: Ctx, max_distance: int = 6, window_s: int = 900) -> dict:
@@ -431,6 +476,12 @@ def vision_candidates(ctx: Ctx) -> list[dict]:
 def run_vision(ctx: Ctx) -> dict:
     from .vision import Classifier, VisionItem, auth_status
 
+    if ctx.library and ctx.settings.reuse and ctx.settings.vision != "off":
+        pending = ctx.catalog.query("SELECT id, sha1 FROM items WHERE ai_category IS NULL AND sha1 IS NOT NULL")
+        known = ctx.library.verdicts([r["sha1"] for r in pending], ctx.lang)
+        if known:
+            ctx.catalog.update_many([(r["id"], known[r["sha1"]]) for r in pending if r["sha1"] in known])
+            ctx.log(ctx.t("{n} Claude verdicts reused from earlier cleanups", n=f"{len(known):,}"))
     todo = vision_candidates(ctx)
     if not todo:
         if ctx.settings.vision != "off":
@@ -584,6 +635,8 @@ def organise(ctx: Ctx) -> dict:
            FROM (SELECT id, category, auto_decision, heur_reason, ai_reason, ai_caption, period FROM items) AS p
            WHERE items.companion_of = p.id AND items.error IS NULL"""
     )
+    if ctx.library:
+        remember(ctx)
     totals = ctx.catalog.totals()
     ctx.log(
         ctx.t(
@@ -600,12 +653,56 @@ def organise(ctx: Ctx) -> dict:
 # --- 7. Apply -----------------------------------------------------------------------------------------------------
 
 
+def remember(ctx: Ctx) -> None:
+    """Save this run's analyses and verdicts in the library, and restore the user's earlier 'keep' choices."""
+    rows = ctx.catalog.query("SELECT * FROM items WHERE analysed=1")
+    ctx.library.store_analysis(rows, ctx.lang, ctx.thumbs)
+    ctx.library.store_verdicts(rows, ctx.lang)
+    if not ctx.settings.reuse:
+        return
+    candidates = [r for r in rows if r["auto_decision"] != "keep" and r["user_decision"] is None and r["sha1"]]
+    kept = ctx.library.kept([r["sha1"] for r in candidates])
+    ids = [r["id"] for r in candidates if r["sha1"] in kept]
+    if ids:
+        ctx.catalog.set_user_decision(ids, "keep")
+        ctx.log(ctx.t("{n} photos you kept last time are kept again", n=len(ids)))
+
+
+def backup_changes(ctx: Ctx, rows: list[dict], reorganise: bool, review_as: str) -> dict | None:
+    """Targeted backup: archive only the files this apply is about to move or delete."""
+    touched = [r for r in rows if (r["decision"] if r["decision"] != "review" else review_as) == "delete" or reorganise]
+    if not touched:
+        return None
+    entries = [Entry(r["rel"], r["size"] or 0, r["mtime"] or 0) for r in touched]
+    ctx.log(ctx.t("Backing up the {n} files about to change", n=len(entries)))
+    result = backup_mod.make_backup(
+        ctx.source,
+        entries,
+        Path(ctx.settings.backup_dir).expanduser(),
+        "zip",
+        lambda d, t, f: ctx.report("apply", d, t, ctx.t("Verifying the archive…") if f == "verifying" else f),
+        ctx.cancelled,
+    )
+    ctx.catalog.set_meta("backup", result)
+    ctx.log(
+        ctx.t(
+            "Backup written and verified: {path} ({gb} GB, {s} s)",
+            path=result["path"],
+            gb=f"{result['bytes'] / 1e9:.2f}",
+            s=result["seconds"],
+        )
+    )
+    return result
+
+
 def apply(ctx: Ctx, mode: str = "trash", reorganise: bool = False, review_as: str = "keep") -> dict:
     """Carry out the decisions. `mode`: `trash` moves rejects to `_PhotoSift_Trash/` (undoable), `delete` removes.
 
     Items still marked "review" are treated as `review_as` (keep by default: nothing is lost by accident).
     """
     rows = ctx.catalog.items("error IS NULL AND applied IS NULL")
+    if ctx.settings.backup == "changes" and not (ctx.catalog.get_meta("backup") or {}).get("path"):
+        backup_changes(ctx, rows, reorganise, review_as)
     total = len(rows)
     moved = deleted = organised = 0
     freed = 0
@@ -642,6 +739,8 @@ def apply(ctx: Ctx, mode: str = "trash", reorganise: bool = False, review_as: st
         if i % 20 == 0:
             ctx.report("apply", i, total, ctx.t("Applying… {done}/{total}", done=f"{i:,}", total=f"{total:,}"))
     ctx.report("apply", total, total, ctx.t("Done"))
+    if ctx.library:
+        ctx.library.remember_kept([r for r in rows if r["decision"] == "keep" and r["auto_decision"] != "keep"])
     touched = {str(PurePosixPath(r["rel"]).parent) for r in rows if str(PurePosixPath(r["rel"]).parent) != "."}
     ctx.source.prune_empty(touched)
     result = {"trashed": moved, "deleted": deleted, "reorganised": organised, "freed_bytes": freed, "mode": mode}

@@ -81,7 +81,8 @@ class SourceSpec:
 @dataclass
 class JobSettings:
     source: SourceSpec = field(default_factory=SourceSpec)
-    backup: Literal["zip", "7z", "none"] = "zip"
+    # zip/7z: the whole library before anything; changes: only the files about to move, at apply time
+    backup: Literal["zip", "7z", "changes", "none"] = "zip"
     backup_dir: str = field(default_factory=lambda: str(default_backup_dir()))
     group_by: Literal["year", "month", "day"] = "month"
     include_videos: bool = True
@@ -90,6 +91,7 @@ class JobSettings:
     batch_size: int = 8
     concurrency: int = 3
     blur_sensitivity: float = 1.0  # >1 flags more photos as blurry, <1 fewer
+    reuse: bool = True  # reuse analyses and Claude verdicts remembered from earlier cleanups of this library
     policy: dict[str, Decision] = field(default_factory=lambda: dict(DEFAULT_POLICY))
 
     @classmethod

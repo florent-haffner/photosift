@@ -19,6 +19,7 @@ from . import pipeline
 from .catalog import Catalog
 from .config import JobSettings, data_dir
 from .i18n import tr
+from .library import Library
 from .sources import open_source
 
 ACTIVE = {"running", "applying", "undoing"}
@@ -127,6 +128,7 @@ class JobManager:
                 catalog=Catalog(job.root / "catalog.sqlite"),
                 source=open_source(settings.source),
                 lang=job.record.get("lang", "en"),
+                library=Library(settings.source.label()),
                 report=job.report,
                 log=job.log,
                 cancel_flag=job.cancel_flag,

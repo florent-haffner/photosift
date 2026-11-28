@@ -46,6 +46,8 @@ const T = {
     confirm_remove: "Remove this cleanup from the list? Your photos and backups are not touched.", err: "Something went wrong",
     cat: { photo: "Photo", screenshot: "Screenshot", screen_photo: "Photo of a screen", blurry: "Blurry", accidental: "Accidental", duplicate: "Duplicate", document: "Document", meme: "Meme / received", video: "Video", pending: "Pending" },
     ffmpeg_missing: "ffmpeg is not installed: videos are kept without preview.",
+    changes_t: "Targeted .zip", changes_d: "Only the files about to move, right before applying. Best for large NAS libraries.",
+    reuse: "Remember earlier cleanups of this library", reuse_d: "Photos already analysed are not read or sent to Claude again; photos you kept stay kept.",
     load_more: "Show more ({n} left)", raw_pair: "RAW and JPEG of the same shot: kept or removed together", pairs: "{n} with JPEG",
     kept_copy: "Copy that stays", kept_copy_d: "The best shot of this group is kept.",
   },
@@ -92,6 +94,8 @@ const T = {
     cat: { photo: "Photo", screenshot: "Capture d'écran", screen_photo: "Photo d'écran", blurry: "Floue", accidental: "Ratée", duplicate: "Doublon", document: "Document", meme: "Mème / reçue", video: "Vidéo", pending: "En attente" },
     ffmpeg_missing: "ffmpeg n'est pas installé : les vidéos sont gardées sans aperçu.",
     patterns: { "year folders": "dossiers par année", "dated folders": "dossiers datés", "camera roll": "pellicule d'appareil", "WhatsApp media": "médias WhatsApp", "screenshots mixed in": "captures mélangées", "flat folder": "dossier à plat" },
+    changes_t: ".zip ciblé", changes_d: "Seulement les fichiers qui vont bouger, juste avant l'application. Idéal pour une grosse photothèque sur NAS.",
+    reuse: "Se souvenir des tris précédents de cette photothèque", reuse_d: "Les photos déjà analysées ne sont ni relues ni renvoyées à Claude ; celles que vous avez gardées le restent.",
     load_more: "Afficher plus ({n} restants)", raw_pair: "RAW et JPEG de la même prise : gardés ou écartés ensemble", pairs: "{n} avec JPEG",
     kept_copy: "Copie conservée", kept_copy_d: "La meilleure photo de ce groupe est gardée.",
   },
@@ -248,7 +252,7 @@ function viewNew(app) {
     backup: saved.backup || "zip", backup_dir: saved.backup_dir || system?.backup_dir || "",
     group_by: saved.group_by || "month", include_videos: saved.include_videos ?? true,
     vision: saved.vision || (system?.claude.ok ? "all" : "off"), model: saved.model || "", batch_size: saved.batch_size || 8,
-    concurrency: saved.concurrency || 3, blur_sensitivity: saved.blur_sensitivity || 1, policy: { ...(system?.policy || {}), ...(saved.policy || {}) },
+    concurrency: saved.concurrency || 3, blur_sensitivity: saved.blur_sensitivity || 1, reuse: saved.reuse ?? true, policy: { ...(system?.policy || {}), ...(saved.policy || {}) },
   };
   let step = 0;
   const wrap = h("div", { class: "stack fade-in" });
@@ -292,7 +296,7 @@ function viewNew(app) {
   function stepBackup(body) {
     body.append(h("div", {}, h("h2", {}, t("backup_t")), h("div", { class: "muted" }, t("backup_d"))));
     body.append(h("div", { class: "choice-grid" },
-      [["zip", ".zip", t("zip_d")], ["7z", ".7z", t("sevenz_d")], ["none", t("none_t"), t("none_d")]].map(([k, title, d]) => h("button", { class: "choice" + (s.backup === k ? " on" : ""), onclick: () => { s.backup = k; render(); } }, h("b", {}, title), h("small", {}, d)))));
+      [["zip", ".zip", t("zip_d")], ["7z", ".7z", t("sevenz_d")], ["changes", t("changes_t"), t("changes_d")], ["none", t("none_t"), t("none_d")]].map(([k, title, d]) => h("button", { class: "choice" + (s.backup === k ? " on" : ""), onclick: () => { s.backup = k; render(); } }, h("b", {}, title), h("small", {}, d)))));
     if (s.backup === "none") body.append(h("div", { class: "banner warn" }, "⚠︎ ", t("no_backup_warn")));
     else {
       let open = false;
@@ -324,6 +328,8 @@ function viewNew(app) {
       h("label", { class: "field" }, t("model"), h("input", { type: "text", value: s.model, placeholder: "claude-opus-5-5", oninput: (e) => (s.model = e.target.value.trim()) })),
       num("batch_size", t("batch"), 1, 20), num("concurrency", t("conc"), 1, 8),
       h("label", { class: "field" }, `${t("blur")} (${s.blur_sensitivity}×)`, h("input", { type: "range", min: 0.5, max: 2, step: 0.1, value: s.blur_sensitivity, oninput: (e) => { s.blur_sensitivity = +e.target.value; e.target.previousSibling.textContent = `${t("blur")} (${s.blur_sensitivity}×)`; } }))));
+    adv.append(h("label", { class: "check", style: "margin-top:14px" }, h("input", { type: "checkbox", checked: s.reuse, onchange: (e) => (s.reuse = e.target.checked) }),
+      h("span", {}, t("reuse"), h("br"), h("span", { class: "faint" }, t("reuse_d")))));
     const pol = h("div", { class: "stack", style: "gap:0;margin-top:14px" }, h("h3", {}, t("policy")));
     for (const c of Object.keys(s.policy)) {
       pol.append(h("div", { class: "policy-row" }, h("span", {}, catLabel(c)),
