@@ -10,7 +10,8 @@ TAURI := npx --yes @tauri-apps/cli@2
 FEATURES ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help run app serve check fmt fmt-check lint test test-gpu bundle model status calibrate samples screenshots
+.PHONY: help run serve check fmt fmt-check lint test test-gpu bundle install model status calibrate samples \
+        screenshots ci push clean
 
 help: ## List the tasks
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -43,6 +44,14 @@ test-gpu: model ## Also check SigLIP on this machine's GPU against the reference
 bundle: ## Installable app for this system (.dmg / .msi + .exe / .deb + .AppImage) in target/release/bundle
 	cd app && $(TAURI) build $(if $(FEATURES),--features $(FEATURES))
 
+install: bundle ## macOS: copy PhotoSift.app to /Applications (elsewhere: run the installer from target/release/bundle)
+ifeq ($(shell uname),Darwin)
+	ditto target/release/bundle/macos/PhotoSift.app /Applications/PhotoSift.app
+	@echo "PhotoSift.app is in /Applications"
+else
+	@echo "Installers are in target/release/bundle/"
+endif
+
 model: ## Download the local image model (SigLIP, ~370 MB, once)
 	$(CARGO) run --release -p photosift-cli -- model
 
@@ -52,9 +61,18 @@ status: ## Claude sign-in, local model, GPU, ffmpeg
 calibrate: ## Measure the local pre-sorting against Claude: make calibrate DIR=~/Pictures/... [N=1500]
 	$(CARGO) run --release -p photosift-cli -- calibrate "$(DIR)" --sample $(or $(N),1500)
 
-samples: ## Download a freely licensed test library into ./samples (Wikimedia Commons + raw.pixls.us)
+samples: ## Download a freely licensed test library into ./samples (Openverse + raw.pixls.us)
 	python3 scripts/fetch_samples.py
 
 screenshots: ## Regenerate docs/screenshots from a real cleanup of ./samples (Playwright + Chrome)
 	$(CARGO) build --release -p photosift-cli
 	uv run --no-project --with playwright --with pillow python scripts/screenshots.py
+
+ci: ## Run the GitHub CI on the current branch (checks + installers for the three systems), then `gh run watch`
+	gh workflow run ci.yml --ref $$(git branch --show-current)
+
+push: ## Push the current branch
+	git push -u origin $$(git branch --show-current)
+
+clean: ## Remove the build outputs (target/); photos, catalogs and backups are not touched
+	$(CARGO) clean

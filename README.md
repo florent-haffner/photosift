@@ -48,7 +48,8 @@ Ensuite :
 | ![Visionneuse : avis de Claude et analyse locale](docs/screenshots/viewer-dark.jpg) | ![Revue, thème clair](docs/screenshots/review-light.jpg) |
 | ![Assistant : pré-tri local et Claude](docs/screenshots/wizard-light.jpg) | ![Accueil, thème clair](docs/screenshots/home-light.jpg) |
 
-Elles sont faites sur la photothèque de test (`make samples`, images libres de Wikimedia Commons), après un vrai tri
+Elles sont faites sur la photothèque de test (`make samples` : images sous licence libre d'Openverse, RAW de
+raw.pixls.us), après un vrai tri
 avec Claude, par `make screenshots`.
 
 ## Comment ça marche
@@ -88,7 +89,8 @@ avec Claude, par `make screenshots`.
 
 La politique se règle par type dans « Réglages avancés ». Un « supprimer » peu sûr (confiance < 0,6) passe en
 « à vérifier ». Le détail des stratégies et des mesures est dans [docs/strategies.md](docs/strategies.md),
-l'architecture dans [docs/architecture.md](docs/architecture.md).
+l'architecture dans [docs/architecture.md](docs/architecture.md), et le passage de Python à Rust dans
+[docs/refactoring-rust.md](docs/refactoring-rust.md).
 
 ## Photos RAW
 
@@ -158,9 +160,10 @@ make serve
 | `make check` | Formatage, clippy sans avertissement, tests (sans Claude, sans réseau, sans GPU) |
 | `make run` | L'application de bureau |
 | `make serve` | L'interface dans un navigateur, servie depuis `web/` sans recompiler (<http://127.0.0.1:8765/?k=dev>) |
-| `make bundle` | L'installateur de ce système, dans `target/release/bundle/` |
+| `make bundle`, `make install` | L'installateur de ce système, dans `target/release/bundle/` ; sur Mac, `install` copie l'app dans `/Applications` |
+| `make ci` | La CI GitHub sur la branche courante : vérifications et installateurs des trois systèmes |
 | `make model`, `make test-gpu` | Télécharger SigLIP ; le vérifier sur le GPU face au modèle de référence |
-| `make samples` | Une photothèque de test libre de droits dans `samples/` |
+| `make samples` | Une photothèque de test sous licence libre dans `samples/` (Openverse, raw.pixls.us) |
 | `make calibrate DIR=…` | Mesurer le pré-tri face à Claude sur un échantillon (ne modifie rien) |
 | `FEATURES=cuda make run` | SigLIP sur CUDA (Linux, CUDA 12 et cuDNN 9 installés) ; `directml` sous Windows |
 

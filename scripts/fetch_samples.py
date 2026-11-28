@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Download a small, freely licensed test library from the Internet, to try PhotoSift without your own photos.
 
-- Wikimedia Commons (1920 px renditions, capture date kept as the file date): camera photos, screenshots, photos of screens, receipts, memes, blurry shots… found with the
-  Commons search API. Each kind lands in a folder that looks like a real library (DCIM, Screenshots, WhatsApp…).
+- Openverse (openly licensed images, mostly hosted on Flickr): camera photos, screenshots, photos of screens,
+  receipts, documents, memes, blurry and dark shots, found with its search API. Each kind lands in a folder that looks
+  like a real library (DCIM, Screenshots, WhatsApp…). `--source commons` uses Wikimedia Commons instead (1920 px
+  renditions; Commons limits bots hard and answers 429 after a few dozen files).
 - raw.pixls.us: a few CC0 RAW files from Canon, Nikon and Sony cameras of the last 15 years (checked by SHA-256).
 
 Everything is recorded in `manifest.json` next to the files: source page, licence, author and the category the search
@@ -31,7 +33,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-UA = "PhotoSiftSampleFetcher/0.2 (test-library downloader; Python urllib)"
+UA = "PhotoSiftSampleFetcher/0.3 (photo-library test set; one request at a time)"
 COMMONS = "https://commons.wikimedia.org/w/api.php"
 RPU_INDEX = "https://raw.pixls.us/json/getrepository.php?set=all"
 THUMB = 1920  # a standard Wikimedia thumbnail width
@@ -133,6 +135,33 @@ def commons_search(query: str, limit: int, camera: bool | None) -> list[dict]:
 STANDARD_WIDTHS = (500, 960, 1280, 1920)
 
 
+OPENVERSE = "https://api.openverse.org/v1/images/"
+
+
+def openverse_search(query: str, limit: int, camera: bool | None) -> list[dict]:
+    """Openverse (openly licensed images, mostly hosted on Flickr): no bot limits on the downloads."""
+    data = json.loads(get(OPENVERSE, {"q": query, "page_size": min(limit, 20), "mature": "false"}))
+    out = []
+    for r in data.get("results", []):
+        url = r.get("url") or ""
+        ext = url.rsplit(".", 1)[-1].lower()
+        mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}.get(ext)
+        if not mime or "wikimedia.org" in url:
+            continue
+        out.append(
+            {
+                "title": r.get("title") or r["id"],
+                "page": r.get("foreign_landing_url") or url,
+                "url": url,
+                "mime": mime,
+                "license": f"CC {r.get('license', '').upper()} {r.get('license_version') or ''}".strip(),
+                "artist": (r.get("creator") or "")[:120],
+                "taken": "",
+            }
+        )
+    return out
+
+
 def standard_url(info: dict) -> str:
     """A thumbnail at a standard width (bots may not fetch originals); a smaller image gets the largest width below
     its own, built with the thumbnail URL pattern since the API hands back the original for those."""
@@ -163,14 +192,17 @@ def safe_name(title: str, mime: str) -> str:
     return stem + EXTENSIONS[mime]
 
 
-def fetch_commons(out: Path, per_kind: int, dry_run: bool, manifest: dict, delay: float = 1.0) -> None:
+def fetch_commons(
+    out: Path, per_kind: int, dry_run: bool, manifest: dict, delay: float = 1.0, source: str = "openverse"
+) -> None:
+    search = openverse_search if source == "openverse" else commons_search
     seen: set[str] = {e.get("page") for e in manifest.values()}
     for kind, (folder, queries, expected, camera) in KINDS.items():
         picked: list[dict] = []
         for q in queries:
             if len(picked) >= per_kind * 2:
                 break
-            for item in commons_search(q, 50, camera):
+            for item in search(q, 50, camera):
                 if item["page"] in seen or any(p["page"] == item["page"] for p in picked):
                     continue
                 picked.append(item)
@@ -193,7 +225,7 @@ def fetch_commons(out: Path, per_kind: int, dry_run: bool, manifest: dict, delay
                 set_date(dst, item.get("taken", ""))
                 print(f"   {rel} ({len(data) / 1e6:.1f} MB)", flush=True)
                 time.sleep(delay)
-            manifest[rel] = {"expected": expected, "kind": kind, "source": "wikimedia-commons", **item}
+            manifest[rel] = {"expected": expected, "kind": kind, "source": source, **item}
             seen.add(item["page"])
 
 
@@ -234,6 +266,12 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path("samples"), help="destination folder (default: ./samples)")
     ap.add_argument("--per-kind", type=int, default=25, help="images per kind from Wikimedia Commons (default 25)")
     ap.add_argument("--raw", type=int, default=9, help="RAW files from raw.pixls.us (default 9, 0 = none)")
+    ap.add_argument(
+        "--source",
+        choices=["openverse", "commons"],
+        default="openverse",
+        help="openverse (default; Flickr and other open collections) or commons (Wikimedia, limits bots hard)",
+    )
     ap.add_argument("--delay", type=float, default=1.0, help="seconds between downloads (default 1; raise it on 429)")
     ap.add_argument("--dry-run", action="store_true", help="only list what would be downloaded")
     args = ap.parse_args()
@@ -245,7 +283,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # still write the manifest when stopped
     try:
         if args.per_kind:
-            fetch_commons(out, args.per_kind, args.dry_run, manifest, args.delay)
+            fetch_commons(out, args.per_kind, args.dry_run, manifest, args.delay, args.source)
         if args.raw:
             fetch_raw(out, args.raw, args.dry_run, manifest)
     finally:

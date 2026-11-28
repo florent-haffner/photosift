@@ -44,7 +44,7 @@ pub const MIN_TRAINING: usize = 150;
 pub const TARGET_PRECISION: f64 = 0.99;
 
 pub fn default_thresholds() -> BTreeMap<String, f64> {
-    [("photo".to_string(), 0.90), ("screenshot".to_string(), 0.95)].into()
+    [("photo".to_string(), 0.95), ("screenshot".to_string(), 0.95)].into()
 }
 
 #[derive(Deserialize)]

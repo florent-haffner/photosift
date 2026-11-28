@@ -92,8 +92,19 @@ Mesures sur le M5 Pro :
 | Qwen 3.6 27B (Ollama), par image | 0,8 à 1 s (environ 28 h pour 100 000 : trop lent comme premier filtre, utile en niveau 2) |
 | Cascade complète sur la démo, avec Qwen | 7 des 22 photos examinables tranchées en local, toutes correctement ; le reste est passé par Claude |
 
-**Reste à faire** : calibrer sur une vraie photothèque, car les photos synthétiques ne suffisent pas pour fixer les
-seuils. C'est cette mesure qui dira combien d'appels Claude le pré-tri économise réellement.
+**Calibration sur la photothèque de test** (28/11/2026, version 0.3, `make samples` puis `make calibrate`) : 335
+fichiers libres de droits (Openverse, raw.pixls.us), dont 312 jugés par Claude (229 photos, 25 captures, 21
+documents, 15 notes éphémères, 15 mèmes, 6 photos d'écran, 1 ratée).
+
+| | Tranche seul | Accord avec Claude sur ces photos | Exactitude globale |
+|---|---|---|---|
+| Zéro-shot, seuil « photo » 0,90 | 16,7 % | 96,2 % (2 erreurs, toutes « photo » au lieu de photo d'écran ou de mème : la photo aurait été gardée) | 56 % |
+| Zéro-shot, seuil « photo » **0,95** (nouveau défaut) | 10,9 % | 100 % | |
+| Tête apprise sur ces 312 verdicts (validation croisée) | **31,4 %** | 100 % ; les captures ne sont jamais tranchées seules (seuil inatteignable) | 85 % |
+
+Conclusion : sans apprentissage, le pré-tri économise environ 1 appel Claude sur 10 ; après un premier tri d'une
+photothèque, environ 1 sur 3. Une vraie photothèque, avec beaucoup plus de photos ordinaires, devrait faire mieux.
+Reste à le vérifier sur des photos personnelles.
 
 ## 3. À explorer
 

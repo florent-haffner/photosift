@@ -162,6 +162,6 @@ inter-sites). Claude ne reçoit que des vignettes de 640 px et les noms de fichi
 | `make check` | `cargo fmt`, clippy sans avertissement (avec et sans le modèle local), tests : unitaires, tri complet sur une photothèque synthétique avec un faux Claude (sauvegarde, revue par l'API, corbeille, rangement, annulation, mémoire), reprise après arrêt, protection HTTP. Ni réseau, ni GPU, ni Claude |
 | `make test-gpu` | Le vrai SigLIP sur le GPU de la machine, comparé au modèle de référence |
 | `make calibrate DIR=…` | Pré-tri face à Claude sur un échantillon d'une vraie photothèque (ne modifie rien) |
-| `make samples` | Une photothèque de test libre de droits (Wikimedia Commons, raw.pixls.us) dans `samples/` |
+| `make samples` | Une photothèque de test libre de droits (Openverse, raw.pixls.us) dans `samples/` |
 | CI (`.github/workflows/ci.yml`) | Les mêmes vérifications et les installateurs sur macOS, Linux et Windows, gardés comme artefacts |
 | Release (`release.yml`) | Au tag `vX.Y.Z` : `.dmg`, `.msi` et `.exe`, `.deb` et AppImage dans la release GitHub |
