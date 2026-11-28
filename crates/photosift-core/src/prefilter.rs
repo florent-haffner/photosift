@@ -143,14 +143,14 @@ fn device_name() -> &'static str {
     #[cfg(all(feature = "siglip", feature = "cuda"))]
     {
         use ort::ep::ExecutionProvider;
-        if ort::ep::CUDA::default().is_available().unwrap_or(false) {
+        if ort::ep::CUDA::is_available().unwrap_or(false) {
             return "CUDA";
         }
     }
     #[cfg(all(feature = "siglip", feature = "directml"))]
     {
         use ort::ep::ExecutionProvider;
-        if ort::ep::DirectML::default().is_available().unwrap_or(false) {
+        if ort::ep::DirectML::is_available().unwrap_or(false) {
             return "DirectML";
         }
     }

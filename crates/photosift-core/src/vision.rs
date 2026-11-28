@@ -121,6 +121,11 @@ pub fn auth_status() -> Value {
 /// Who answers a batch: the real CLI, or a stand-in in tests.
 pub trait Runner: Send + Sync {
     fn classify(&self, batch: &[VisionItem], ask: &Ask) -> Result<(Vec<Verdict>, f64)>;
+
+    /// Whether it can answer now, and how (`ok`, `reason`, `subscription`, `method`).
+    fn status(&self) -> Value {
+        auth_status()
+    }
 }
 
 /// What a cleanup asks for: the language of the explanations and the model (empty = the subscription's default).

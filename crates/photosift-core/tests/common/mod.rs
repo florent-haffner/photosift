@@ -142,6 +142,10 @@ impl Runner for FakeClaude {
         }
         Ok((out, 0.0))
     }
+
+    fn status(&self) -> serde_json::Value {
+        serde_json::json!({"ok": true, "subscription": true})
+    }
 }
 
 pub fn fake() -> Arc<FakeClaude> {

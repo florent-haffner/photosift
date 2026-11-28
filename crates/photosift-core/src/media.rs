@@ -275,6 +275,7 @@ pub fn decode_jpeg(data: &[u8], target: u32) -> Result<(RgbImage, u32, u32)> {
 
 /// HEIC / HEIF / AVIF: ImageIO on macOS (hardware decoder), libheif elsewhere when built in, else ffmpeg.
 /// Returns (image, original width, original height, already upright).
+#[cfg_attr(not(any(target_os = "macos", feature = "heif")), allow(unused_variables))]
 fn decode_heif(data: &[u8], path: Option<&Path>) -> Option<(RgbImage, u32, u32, bool)> {
     #[cfg(target_os = "macos")]
     if let Some((img, w, h)) = crate::imageio::decode(data, WORKING_SIZE) {

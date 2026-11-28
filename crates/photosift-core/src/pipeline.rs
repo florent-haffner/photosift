@@ -886,8 +886,8 @@ pub fn run_vision(ctx: &Ctx) -> Result<Value> {
         }
         return Ok(json!({"sent": 0}));
     }
-    let status = vision::auth_status();
-    if !status["ok"].as_bool().unwrap_or(false) && std::env::var_os("PHOTOSIFT_FAKE_CLAUDE").is_none() {
+    let status = ctx.claude.status();
+    if !status["ok"].as_bool().unwrap_or(false) {
         let reason = ctx.t(status["reason"].as_str().unwrap_or(""), &[]);
         ctx.say(ctx.t("Claude unavailable ({reason}): using local analysis only", &[("reason", &reason)]));
         ctx.catalog.set_meta("vision_error", &json!(reason))?;
