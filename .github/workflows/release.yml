@@ -34,9 +34,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple Silicon), os: macos-latest, bundle: macos, features: "" }
-          - { name: Linux x86_64, os: ubuntu-24.04, bundle: linux, features: "" }
-          - { name: Windows x86_64, os: windows-latest, bundle: windows, features: "" }
+          - { name: macOS (Apple Silicon), os: macos-latest, features: "" }
+          - { name: Linux x86_64, os: ubuntu-24.04, features: "" }
+          - { name: Windows x86_64, os: windows-latest, features: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -57,8 +57,7 @@ jobs:
           node-version: 22
       - name: Installable app (Tauri)
         shell: bash
-        working-directory: app
-        run: npx --yes @tauri-apps/cli@2 build --ci --config bundle/${{ matrix.bundle }}.json ${{ matrix.features && format('--features {0}', matrix.features) }}
+        run: scripts/bundle.sh ${{ matrix.features }}
       - name: Upload to the release
         shell: bash
         env:

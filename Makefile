@@ -41,17 +41,8 @@ test:
 test-gpu: model ## Also check SigLIP on this machine's GPU against the reference model
 	$(CARGO) test --release -p photosift-core --features webgpu -- --ignored siglip
 
-# The GPU library (WebGPU / Dawn) is added to the installers by app/bundle/<system>.json.
-ifeq ($(OS),Windows_NT)
-  BUNDLE_OS := windows
-else ifeq ($(shell uname),Darwin)
-  BUNDLE_OS := macos
-else
-  BUNDLE_OS := linux
-endif
-
 bundle: ## Installable app for this system (.dmg / .msi + .exe / .deb + .AppImage) in target/release/bundle
-	cd app && $(TAURI) build --config bundle/$(BUNDLE_OS).json $(if $(FEATURES),--features $(FEATURES))
+	PATH="$(PATH)" scripts/bundle.sh $(FEATURES)
 
 install: bundle ## macOS: copy PhotoSift.app to /Applications (elsewhere: run the installer from target/release/bundle)
 ifeq ($(shell uname),Darwin)

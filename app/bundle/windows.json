@@ -1,5 +1,5 @@
 {
   "bundle": {
-    "resources": { "../target/release/webgpu_dawn.dll": "webgpu_dawn.dll" }
+    "resources": { "bundle/lib/webgpu_dawn.dll": "webgpu_dawn.dll" }
   }
 }
