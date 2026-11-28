@@ -157,7 +157,7 @@ impl Source {
     }
 }
 
-pub fn to_posix(p: &Path) -> String {
+fn to_posix(p: &Path) -> String {
     p.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
 }
 
@@ -180,7 +180,7 @@ fn expand(path: &str) -> PathBuf {
 }
 
 /// A path as the user expects to read it (no `\\?\` prefix on Windows).
-pub fn display_path(p: &Path) -> String {
+fn display_path(p: &Path) -> String {
     let s = p.to_string_lossy().into_owned();
     match s.strip_prefix(r"\\?\UNC\") {
         Some(unc) => format!(r"\\{unc}"),
@@ -239,8 +239,8 @@ fn mounts() -> Vec<Place> {
             }
         }
         // shares mounted by the file manager (GNOME / gvfs)
-        if let Ok(uid) = std::env::var("UID").or_else(|_| fs::read_to_string("/proc/self/loginuid")) {
-            let gvfs = PathBuf::from(format!("/run/user/{}/gvfs", uid.trim()));
+        {
+            let gvfs = PathBuf::from(format!("/run/user/{}/gvfs", user_id()));
             for e in fs::read_dir(gvfs).into_iter().flatten().flatten() {
                 out_push(&mut found, e.file_name().to_string_lossy().into_owned(), display_path(&e.path()), true);
             }
@@ -262,6 +262,11 @@ fn mounts() -> Vec<Place> {
 
 fn out_push(found: &mut Vec<Place>, label: String, path: String, network: bool) {
     found.push(Place { label, path, kind: if network { "network" } else { "drive" } });
+}
+
+/// The Linux user id, for the folder where the file manager (gvfs) mounts network shares.
+fn user_id() -> String {
+    std::env::var("UID").or_else(|_| fs::read_to_string("/proc/self/loginuid")).unwrap_or_default().trim().to_string()
 }
 
 /// Sub-folders of `path` plus a count of the media files directly inside, for the picker.
@@ -319,8 +324,7 @@ pub fn mount_share(host: &str, share: &str) -> Result<Value> {
         return Ok(json!({"path": path, "mounted": Path::new(&path).is_dir(), "pending": true}));
     }
     let status = std::process::Command::new("gio").args(["mount", &url]).status();
-    let uid = std::env::var("UID").or_else(|_| fs::read_to_string("/proc/self/loginuid")).unwrap_or_default();
-    let path = format!("/run/user/{}/gvfs/smb-share:server={},share={}", uid.trim(), host.to_lowercase(), share);
+    let path = format!("/run/user/{}/gvfs/smb-share:server={},share={}", user_id(), host.to_lowercase(), share);
     Ok(json!({"path": path, "mounted": Path::new(&path).is_dir(), "pending": status.is_err()}))
 }
 

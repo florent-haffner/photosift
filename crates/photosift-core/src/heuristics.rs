@@ -67,7 +67,7 @@ fn screen_size(w: u32, h: u32) -> bool {
 }
 
 /// Longest side in pixels under which an image is an icon, not a photo.
-pub const TINY: u32 = 256;
+const TINY: u32 = 256;
 
 #[derive(Clone, Debug, Default)]
 pub struct Signals {
@@ -81,7 +81,7 @@ pub struct Signals {
 }
 
 /// Grayscale copy no larger than `size` on its longest side.
-pub fn gray(img: &RgbImage, size: u32) -> GrayImage {
+fn gray(img: &RgbImage, size: u32) -> GrayImage {
     let small = crate::media::shrink(img.clone(), size);
     image::DynamicImage::ImageRgb8(small).into_luma8()
 }
@@ -140,7 +140,7 @@ pub fn hamming(a: &str, b: &str) -> u32 {
     }
 }
 
-pub fn screenshot_score(name: &str, info: &MediaInfo, lang: &str) -> (f64, String) {
+fn screenshot_score(name: &str, info: &MediaInfo, lang: &str) -> (f64, String) {
     if SCREENSHOT_NAME.is_match(name) {
         return (0.97, tr(lang, "file name says screenshot", &[]));
     }

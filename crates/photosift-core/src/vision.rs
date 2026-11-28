@@ -21,11 +21,11 @@ use crate::config::CATEGORIES;
 use crate::media;
 use crate::tools;
 
-pub fn vision_categories() -> Vec<&'static str> {
+fn vision_categories() -> Vec<&'static str> {
     CATEGORIES.iter().copied().filter(|c| !matches!(*c, "video" | "live_motion" | "junk")).collect()
 }
 
-pub fn schema() -> Value {
+fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {"items": {"type": "array", "items": {
@@ -66,7 +66,7 @@ const SYSTEM: &str = "You sort a personal photo library. For every image you rec
 confidence: 0 to 1. reason: one short sentence a non-technical person understands, in {lang}.
 caption: at most 8 words describing the image, in {lang}. Answer for every id you received, using that id.";
 
-pub fn lang_name(lang: &str) -> &'static str {
+fn lang_name(lang: &str) -> &'static str {
     match lang {
         "fr" => "French",
         "de" => "German",
@@ -91,7 +91,7 @@ pub struct Verdict {
     pub caption: String,
 }
 
-pub fn cli_path() -> Option<PathBuf> {
+fn cli_path() -> Option<PathBuf> {
     tools::find("claude")
 }
 
@@ -133,13 +133,14 @@ pub struct Ask {
 /// The `claude` command line, signed in with the user's subscription.
 pub struct Cli;
 
+/// An image as Claude and the local vision model receive it: JPEG, 640 px at most, base64.
 pub fn encode(img: &RgbImage) -> Result<String> {
     let small = media::shrink(img.clone(), 640);
     Ok(base64::engine::general_purpose::STANDARD.encode(media::jpeg_bytes(&small, 80)?))
 }
 
 /// Parse the stream-json lines the CLI prints and return the structured answer and its cost.
-pub fn parse_result(stdout: &str) -> Result<(Value, f64)> {
+fn parse_result(stdout: &str) -> Result<(Value, f64)> {
     let mut last_error = String::new();
     for line in stdout.lines().rev() {
         let Ok(msg) = serde_json::from_str::<Value>(line) else { continue };
@@ -165,7 +166,7 @@ pub fn parse_result(stdout: &str) -> Result<(Value, f64)> {
     bail!(last_error)
 }
 
-pub fn verdicts_from(data: &Value, batch: &[VisionItem]) -> Vec<Verdict> {
+fn verdicts_from(data: &Value, batch: &[VisionItem]) -> Vec<Verdict> {
     let wanted: Vec<i64> = batch.iter().map(|i| i.id).collect();
     let cats = vision_categories();
     data["items"]

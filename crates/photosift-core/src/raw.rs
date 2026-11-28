@@ -93,7 +93,7 @@ fn cr3_boxes(data: &[u8], start: usize, end: usize, depth: u32, found: &mut Vec<
 }
 
 /// Make, model, capture date and orientation of a RAW file, from its own metadata.
-pub fn read_metadata(data: &[u8]) -> ExifFacts {
+fn read_metadata(data: &[u8]) -> ExifFacts {
     let head = &data[..data.len().min(16 << 20)];
     if head.len() < 12 {
         return ExifFacts { orientation: 1, ..Default::default() };
@@ -169,7 +169,7 @@ fn jpeg_size(data: &[u8], pos: usize) -> Option<(u32, u32)> {
 }
 
 /// (offset, width, height) of the largest JPEG embedded in the file.
-pub fn largest_embedded_jpeg(data: &[u8]) -> Option<(usize, u32, u32)> {
+fn largest_embedded_jpeg(data: &[u8]) -> Option<(usize, u32, u32)> {
     let mut best: Option<(usize, u32, u32)> = None;
     let mut pos = 0;
     let mut tries = 0;

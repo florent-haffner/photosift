@@ -47,7 +47,6 @@ pub type Report = Arc<dyn Fn(&str, u64, u64, String) + Send + Sync>;
 pub type Log = Arc<dyn Fn(String) + Send + Sync>;
 
 pub struct Ctx {
-    pub job_id: String,
     pub dir: PathBuf,
     pub settings: JobSettings,
     pub catalog: Catalog,
@@ -267,7 +266,7 @@ pub fn explore(ctx: &Ctx) -> Result<Value> {
 
 /// Pair the files a camera writes for one shot (same folder, same name) with their still image:
 /// RAW + JPEG/HEIC (one photo in two formats) and HEIC/JPEG + MOV (an iPhone Live Photo).
-pub fn link_companions(catalog: &Catalog) -> Result<(usize, usize)> {
+fn link_companions(catalog: &Catalog) -> Result<(usize, usize)> {
     let mut groups: HashMap<String, HashMap<String, Vec<i64>>> = HashMap::new();
     for r in catalog.query("SELECT id, rel, kind FROM items", &[])? {
         let rel = r.s("rel");
@@ -325,7 +324,7 @@ fn layout_patterns(rels: &[&str]) -> Vec<&'static str> {
 
 // --- 3. Analyse -----------------------------------------------------------------------------------------------
 
-pub const SHORT_VIDEO_S: f64 = 1.5;
+const SHORT_VIDEO_S: f64 = 1.5;
 
 pub fn analyse_all(ctx: &Ctx) -> Result<Value> {
     let todo = ctx.catalog.query("SELECT id, rel, kind, size, mtime FROM items WHERE analysed=0 ORDER BY rel", &[])?;
@@ -401,7 +400,7 @@ pub fn analyse_all(ctx: &Ctx) -> Result<Value> {
     Ok(json!({"analysed": total, "errors": errors}))
 }
 
-pub fn analyse_one(ctx: &Ctx, row: &Row, thumbs: &Path) -> Result<Fields> {
+fn analyse_one(ctx: &Ctx, row: &Row, thumbs: &Path) -> Result<Fields> {
     let (rel, kind, id) = (row.s("rel"), row.s("kind"), row.i("id"));
     let name = Path::new(rel).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let size = row.i("size");
@@ -519,7 +518,7 @@ fn quality(m: &Row) -> (i64, i64, i64, i64) {
     )
 }
 
-pub fn parse_iso(s: &str) -> Option<NaiveDateTime> {
+fn parse_iso(s: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(s.get(..19).unwrap_or(s), ISO).ok()
 }
 
@@ -625,7 +624,7 @@ pub struct HeadState {
 }
 
 /// Train the head on this library's Claude verdicts when there are enough of them; else zero-shot.
-pub fn refresh_head(ctx: &Ctx, force: bool) -> Result<HeadState> {
+fn refresh_head(ctx: &Ctx, force: bool) -> Result<HeadState> {
     let zero = |n: usize| HeadState {
         head: None,
         thresholds: pf::default_thresholds(),
@@ -972,7 +971,7 @@ pub fn run_vision(ctx: &Ctx) -> Result<Value> {
 
 // --- 7. Organise ----------------------------------------------------------------------------------------------
 
-pub fn period_of(iso: Option<&str>, group_by: &str) -> String {
+fn period_of(iso: Option<&str>, group_by: &str) -> String {
     let Some(iso) = iso.filter(|s| s.len() >= 10) else { return "unknown".into() };
     match group_by {
         "year" => iso[..4].to_string(),
@@ -982,7 +981,7 @@ pub fn period_of(iso: Option<&str>, group_by: &str) -> String {
 }
 
 /// Final category from the local signals and Claude's verdict.
-pub fn combine(r: &Row) -> (String, f64, String) {
+fn combine(r: &Row) -> (String, f64, String) {
     let h_cat = r.opt_s("heur_category").unwrap_or("photo").to_string();
     let h_conf = r.opt_f("heur_conf").unwrap_or(0.5);
     let a_cat = r.opt_s("ai_category").map(str::to_string);

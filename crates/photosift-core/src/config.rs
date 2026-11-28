@@ -126,7 +126,7 @@ impl JobSettings {
         Ok(s)
     }
 
-    pub fn validate(&mut self) -> anyhow::Result<()> {
+    fn validate(&mut self) -> anyhow::Result<()> {
         fn one_of(field: &str, value: &str, allowed: &[&str]) -> anyhow::Result<()> {
             anyhow::ensure!(allowed.contains(&value), "{field} must be one of {allowed:?}");
             Ok(())
@@ -142,10 +142,6 @@ impl JobSettings {
         self.concurrency = self.concurrency.clamp(1, 8);
         self.blur_sensitivity = self.blur_sensitivity.clamp(0.2, 5.0);
         Ok(())
-    }
-
-    pub fn label(&self) -> String {
-        self.path.clone()
     }
 }
 

@@ -100,7 +100,6 @@ static FR: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         ("document", "document"),
         ("ephemeral", "note éphémère"),
         ("meme", "mème ou image reçue"),
-        ("Local pre-sorting on the GPU…", "Pré-tri local sur le GPU…"),
         ("Local vision model on doubtful photos…", "Modèle de vision local sur les photos douteuses…"),
         ("Local pre-sorting: {cat} ({p})", "Pré-tri local : {cat} ({p})"),
         ("Local pre-sorting: SigLIP and {m} agree ({cat})", "Pré-tri local : SigLIP et {m} concordent ({cat})"),

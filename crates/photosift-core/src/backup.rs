@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::media::from_timestamp;
 use crate::sources::{Entry, Source};
 
-pub fn archive_name(label: &str, fmt: &str) -> String {
+fn archive_name(label: &str, fmt: &str) -> String {
     let base = Path::new(label.trim_end_matches(['/', '\\']))
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -24,7 +24,7 @@ pub fn archive_name(label: &str, fmt: &str) -> String {
     format!("{clean}_{}.{fmt}", Local::now().format("%Y%m%d-%H%M%S"))
 }
 
-pub fn check_space(dest: &Path, needed: u64) -> Result<()> {
+fn check_space(dest: &Path, needed: u64) -> Result<()> {
     std::fs::create_dir_all(dest).with_context(|| format!("create {}", dest.display()))?;
     let free = fs4::available_space(dest).unwrap_or(u64::MAX);
     if (free as f64) < needed as f64 * 1.05 + 50e6 {
@@ -157,7 +157,7 @@ pub fn make_backup(
 }
 
 /// Read every member back (CRC-checked) and return how many files the archive holds.
-pub fn verify(path: &Path, fmt: &str) -> Result<usize> {
+fn verify(path: &Path, fmt: &str) -> Result<usize> {
     if fmt == "zip" {
         let mut zip = zip::ZipArchive::new(BufReader::new(File::open(path)?))?;
         for i in 0..zip.len() {

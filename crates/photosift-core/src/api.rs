@@ -13,7 +13,7 @@ use crate::db::{RowExt, marks};
 use crate::jobs::JobManager;
 use crate::{pipeline, prefilter, sources, vision};
 
-pub static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../web");
+static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../web");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct Request {

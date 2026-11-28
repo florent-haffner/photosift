@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 pub type Row = Map<String, Value>;
 
-pub fn to_sql(v: &Value) -> Sql {
+fn to_sql(v: &Value) -> Sql {
     match v {
         Value::Null => Sql::Null,
         Value::Bool(b) => Sql::Integer(*b as i64),

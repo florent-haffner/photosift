@@ -20,7 +20,7 @@ use sha1::{Digest, Sha1};
 use crate::config::data_dir;
 use crate::db::{self, Row, RowExt, marks};
 
-pub const ANALYSIS_FIELDS: &[&str] = &[
+const ANALYSIS_FIELDS: &[&str] = &[
     "sha1",
     "width",
     "height",
@@ -38,7 +38,7 @@ pub const ANALYSIS_FIELDS: &[&str] = &[
     "heur_reason",
     "thumb",
 ];
-pub const AI_FIELDS: &[&str] = &["ai_category", "ai_conf", "ai_reason", "ai_caption", "verdict_source"];
+const AI_FIELDS: &[&str] = &["ai_category", "ai_conf", "ai_reason", "ai_caption", "verdict_source"];
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS analysis (key TEXT PRIMARY KEY, sha1 TEXT, fields TEXT, lang TEXT);
@@ -54,11 +54,11 @@ pub fn hex_sha1(data: &[u8]) -> String {
     format!("{:x}", h.finalize())
 }
 
-pub fn library_key(label: &str) -> String {
+fn library_key(label: &str) -> String {
     hex_sha1(label.trim_end_matches(['/', '\\']).as_bytes())[..16].to_string()
 }
 
-pub fn file_key(rel: &str, size: i64, mtime: f64) -> String {
+fn file_key(rel: &str, size: i64, mtime: f64) -> String {
     let name = Path::new(rel).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     format!("{name}|{size}|{}", mtime as i64)
 }
@@ -292,12 +292,6 @@ impl Library {
             &[json!(key), json!(value.to_string())],
         )?;
         Ok(())
-    }
-
-    pub fn stats(&self) -> Value {
-        let conn = self.conn();
-        let n = |t: &str| conn.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap_or(0);
-        json!({"analysed": n("analysis"), "verdicts": n("verdicts"), "kept": n("kept"), "embeddings": n("embeddings")})
     }
 }
 

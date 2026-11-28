@@ -142,7 +142,6 @@ h3 { font-size: 15px; margin: 0 0 6px; font-weight: 620; }
 .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .chip.ok { background: var(--keep-soft); color: var(--keep); }
 .chip.warn { background: var(--rev-soft); color: var(--rev); }
-.chip.bad { background: var(--del-soft); color: var(--del); }
 .chip.keep { background: var(--keep-soft); color: var(--keep); }
 .chip.delete { background: var(--del-soft); color: var(--del); }
 .chip.review { background: var(--rev-soft); color: var(--rev); }

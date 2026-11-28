@@ -19,23 +19,22 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use base64::Engine;
 use image::RgbImage;
 use ndarray::{Array1, Array2, Axis};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::config::data_dir;
-use crate::media;
 
 pub const MODEL_ID: &str = "siglip-base-patch16-224";
-pub const MODEL_URL: &str = "https://huggingface.co/Xenova/siglip-base-patch16-224/resolve/main/onnx/vision_model.onnx";
+const MODEL_URL: &str = "https://huggingface.co/Xenova/siglip-base-patch16-224/resolve/main/onnx/vision_model.onnx";
 pub const MODEL_BYTES: u64 = 371_819_850;
-pub const INPUT: u32 = 224;
+#[cfg(feature = "siglip")]
+const INPUT: u32 = 224;
 
 /// Categories levels 1 and 2 know about; "other" = anything that is not theirs to judge (blurry, accidental…).
 pub const CLASSES: &[&str] = &["photo", "screenshot", "screen_photo", "document", "ephemeral", "meme"];
-pub const HEAD_CLASSES: &[&str] = &["photo", "screenshot", "screen_photo", "document", "ephemeral", "meme", "other"];
+const HEAD_CLASSES: &[&str] = &["photo", "screenshot", "screen_photo", "document", "ephemeral", "meme", "other"];
 /// Level 1 alone never decides anything else.
 pub const DECIDE_ALONE: &[&str] = &["photo", "screenshot"];
 /// Claude verdicts needed in a library before the learnt head replaces zero-shot.
@@ -57,14 +56,14 @@ pub struct ClassBank {
 }
 
 /// Text embeddings of the category descriptions (`scripts/siglip_classes.py`).
-pub static BANK: LazyLock<ClassBank> =
+static BANK: LazyLock<ClassBank> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../models/siglip_classes.json")).expect("class bank"));
 
-pub fn model_dir() -> PathBuf {
+fn model_dir() -> PathBuf {
     data_dir().join("models").join(MODEL_ID)
 }
 
-pub fn model_path() -> PathBuf {
+fn model_path() -> PathBuf {
     model_dir().join("vision_model.onnx")
 }
 
@@ -123,13 +122,9 @@ pub fn download(progress: &dyn Fn(u64, u64)) -> Result<PathBuf> {
 }
 
 /// SigLIP input: 224×224 (bicubic, aspect not kept, as the reference processor does), scaled to [-1, 1], CHW.
-pub fn preprocess(img: &RgbImage, out: &mut Vec<f32>) {
-    use fast_image_resize as fr;
-    let mut dst = RgbImage::new(INPUT, INPUT);
-    let opts = fr::ResizeOptions::new().resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::CatmullRom));
-    if fr::Resizer::new().resize(img, &mut dst, &opts).is_err() {
-        dst = image::imageops::resize(img, INPUT, INPUT, image::imageops::FilterType::CatmullRom);
-    }
+#[cfg(feature = "siglip")]
+fn preprocess(img: &RgbImage, out: &mut Vec<f32>) {
+    let dst = crate::media::resize_with(img, INPUT, INPUT, fast_image_resize::FilterType::CatmullRom);
     let plane = (INPUT * INPUT) as usize;
     let start = out.len();
     out.resize(start + 3 * plane, 0.0);
@@ -144,7 +139,7 @@ fn coreml_requested() -> bool {
     std::env::var("PHOTOSIFT_COREML").as_deref() == Ok("on")
 }
 
-pub fn device_name() -> &'static str {
+fn device_name() -> &'static str {
     #[cfg(all(feature = "siglip", feature = "cuda"))]
     {
         use ort::ep::ExecutionProvider;
@@ -258,7 +253,7 @@ pub fn embedder() -> Result<std::sync::Arc<Embedder>> {
 
 // --- scoring ---------------------------------------------------------------------------------------------------
 
-pub fn softmax_rows(z: &mut Array2<f32>) {
+fn softmax_rows(z: &mut Array2<f32>) {
     for mut row in z.rows_mut() {
         let max = row.fold(f32::MIN, |a, &b| a.max(b));
         row.mapv_inplace(|v| (v - max).exp());
@@ -431,12 +426,10 @@ pub fn ollama_models(host: &str) -> Vec<String> {
 }
 
 pub fn ask_vlm(img: &RgbImage, model: &str, host: &str) -> Option<String> {
-    let small = media::shrink(img.clone(), 640);
-    let jpeg = media::jpeg_bytes(&small, 80).ok()?;
     let body = json!({
         "model": model,
         "prompt": VLM_PROMPT,
-        "images": [base64::engine::general_purpose::STANDARD.encode(jpeg)],
+        "images": [crate::vision::encode(img).ok()?],
         "stream": false,
         "think": false,
         "options": {"temperature": 0},

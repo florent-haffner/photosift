@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS files (rel TEXT PRIMARY KEY, size INTEGER, mtime REAL);
 "#;
 
-pub const COLUMNS: &[&str] = &[
+const COLUMNS: &[&str] = &[
     "id",
     "rel",
     "kind",
@@ -77,7 +77,7 @@ pub const COLUMNS: &[&str] = &[
     "local_conf",
 ];
 
-pub const DECISION_SQL: &str = "COALESCE(user_decision, auto_decision, 'review')";
+const DECISION_SQL: &str = "COALESCE(user_decision, auto_decision, 'review')";
 
 pub struct Catalog {
     db: Mutex<Connection>,
@@ -117,7 +117,7 @@ impl Catalog {
         Ok(db::execute(&self.conn(), sql, params)?)
     }
 
-    pub fn scalar(&self, sql: &str, params: &[Value]) -> Result<Value> {
+    fn scalar(&self, sql: &str, params: &[Value]) -> Result<Value> {
         Ok(self
             .query(sql, params)?
             .into_iter()

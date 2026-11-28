@@ -80,7 +80,7 @@ impl Job {
         self.st().record.insert(key.into(), value);
     }
 
-    pub fn save(&self) {
+    fn save(&self) {
         let data = {
             let mut st = self.st();
             let logs: Vec<Value> = st.logs.iter().rev().take(100).rev().cloned().collect();
@@ -208,7 +208,6 @@ impl JobManager {
         let library = Library::open(&source.label, self.library_root.as_deref()).ok();
         let (j1, j2) = (Arc::downgrade(job), Arc::downgrade(job));
         let ctx = Arc::new(Ctx {
-            job_id: job.id.clone(),
             dir: job.root.clone(),
             catalog: Catalog::open(&job.root.join("catalog.sqlite"))?,
             source,

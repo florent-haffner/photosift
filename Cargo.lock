@@ -3148,7 +3148,6 @@ version = "0.3.0"
 dependencies = [
  "anyhow",
  "photosift-core",
- "serde_json",
  "tauri",
  "tauri-build",
 ]

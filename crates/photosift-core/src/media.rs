@@ -12,9 +12,8 @@ use regex::Regex;
 use crate::raw;
 use crate::tools;
 
-pub const IMAGE_EXT: &[&str] =
-    &["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "tif", "tiff", "avif", "hif"];
-pub const VIDEO_EXT: &[&str] = &["mp4", "mov", "m4v", "avi", "mkv", "3gp", "mts", "m2ts", "webm", "wmv"];
+const IMAGE_EXT: &[&str] = &["jpg", "jpeg", "png", "heic", "heif", "webp", "gif", "bmp", "tif", "tiff", "avif", "hif"];
+const VIDEO_EXT: &[&str] = &["mp4", "mov", "m4v", "avi", "mkv", "3gp", "mts", "m2ts", "webm", "wmv"];
 
 /// Largest preview we ever need (the 1280 px viewer image, also what Claude and SigLIP see).
 pub const WORKING_SIZE: u32 = 1280;
@@ -67,7 +66,7 @@ pub fn date_from_name(name: &str) -> Option<NaiveDateTime> {
     None
 }
 
-pub fn parse_exif_date(text: &str) -> Option<NaiveDateTime> {
+fn parse_exif_date(text: &str) -> Option<NaiveDateTime> {
     let text = text.trim_matches(|c: char| c == '\0' || c == '"' || c.is_whitespace());
     let text = text.get(..19).unwrap_or(text);
     for fmt in ["%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"] {
@@ -95,7 +94,6 @@ pub struct MediaInfo {
     pub camera: String,
     pub software: String,
     pub user_comment: String,
-    pub has_gps: bool,
     pub duration: f64,
     pub fmt: String,
     pub orientation: u32,
@@ -110,7 +108,6 @@ pub struct ExifFacts {
     pub software: String,
     pub user_comment: String,
     pub orientation: u32,
-    pub has_gps: bool,
 }
 
 fn ascii(exif: &exif::Exif, tag: exif::Tag) -> String {
@@ -151,7 +148,6 @@ pub fn exif_facts(exif: &exif::Exif) -> ExifFacts {
         software: ascii(exif, Tag::Software),
         user_comment,
         orientation,
-        has_gps: exif.fields().any(|f| f.tag.context() == exif::Context::Gps),
     }
 }
 
@@ -175,7 +171,6 @@ pub fn read_image(data: &[u8], name: &str, path: Option<&Path>) -> Result<(Optio
         info.camera = raw::camera_name(&f.make, &f.model);
         info.software = f.software;
         info.user_comment = f.user_comment;
-        info.has_gps = f.has_gps;
         info.orientation = f.orientation;
     }
     let is_jpeg = data.starts_with(&[0xFF, 0xD8]);
@@ -339,11 +334,16 @@ pub fn shrink(img: RgbImage, max: u32) -> RgbImage {
 }
 
 pub fn resize(img: &RgbImage, w: u32, h: u32) -> RgbImage {
+    resize_with(img, w, h, fast_image_resize::FilterType::Lanczos3)
+}
+
+/// Resize to exactly `w`×`h` with `filter` (SIMD), falling back to the `image` crate.
+pub fn resize_with(img: &RgbImage, w: u32, h: u32, filter: fast_image_resize::FilterType) -> RgbImage {
     use fast_image_resize as fr;
     let mut dst = RgbImage::new(w, h);
-    let opts = fr::ResizeOptions::new().resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::Lanczos3));
+    let opts = fr::ResizeOptions::new().resize_alg(fr::ResizeAlg::Convolution(filter));
     if fr::Resizer::new().resize(img, &mut dst, &opts).is_err() {
-        return imageops::resize(img, w, h, imageops::FilterType::Triangle);
+        return imageops::resize(img, w, h, imageops::FilterType::CatmullRom);
     }
     dst
 }
@@ -410,12 +410,21 @@ pub fn probe_video(path: &Path) -> MediaInfo {
 
 /// A representative frame (10 % in, at most 3 s) for thumbnails and for Claude to look at.
 pub fn video_frame(path: &Path, duration: f64) -> Option<RgbImage> {
-    let ffmpeg = tools::find("ffmpeg")?;
     let at = if duration > 0.0 { (duration * 0.1).min(3.0) } else { 0.0 };
+    ffmpeg_frame(&["-ss", &format!("{at:.2}")], path, &["-vf", "scale='min(1280,iw)':-2"])
+}
+
+/// One frame of `path` decoded by ffmpeg, piped as JPEG.
+fn ffmpeg_frame(before: &[&str], path: &Path, after: &[&str]) -> Option<RgbImage> {
+    let ffmpeg = tools::find("ffmpeg")?;
     let out = tools::command(&ffmpeg)
-        .args(["-v", "quiet", "-ss", &format!("{at:.2}"), "-i"])
+        .args(["-v", "quiet"])
+        .args(before)
+        .arg("-i")
         .arg(path)
-        .args(["-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-"])
+        .args(["-frames:v", "1"])
+        .args(after)
+        .args(["-f", "image2pipe", "-c:v", "mjpeg", "-"])
         .output()
         .ok()?;
     image::load_from_memory(&out.stdout).ok().map(|i| i.into_rgb8())
@@ -433,14 +442,7 @@ fn heif_convert(path: &Path) -> Option<RgbImage> {
 
 /// Any still image ffmpeg can read (HEIC fallback on systems without libheif).
 fn ffmpeg_still(path: &Path) -> Option<RgbImage> {
-    let ffmpeg = tools::find("ffmpeg")?;
-    let out = tools::command(&ffmpeg)
-        .args(["-v", "quiet", "-i"])
-        .arg(path)
-        .args(["-frames:v", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-"])
-        .output()
-        .ok()?;
-    image::load_from_memory(&out.stdout).ok().map(|i| i.into_rgb8())
+    ffmpeg_frame(&[], path, &[])
 }
 
 pub fn heif_supported() -> bool {
