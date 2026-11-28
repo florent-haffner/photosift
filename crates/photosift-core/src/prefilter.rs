@@ -207,12 +207,19 @@ impl Embedder {
 
     /// L2-normalised image embeddings, in batches.
     pub fn images(&self, imgs: &[&RgbImage]) -> Result<Vec<Vec<f32>>> {
+        use rayon::prelude::*;
+        // Resizing to 224 px costs about as much as the model on a GPU: done on all cores, before the batches.
+        let pixels: Vec<Vec<f32>> = imgs
+            .par_iter()
+            .map(|img| {
+                let mut v = Vec::with_capacity(3 * (INPUT * INPUT) as usize);
+                preprocess(img, &mut v);
+                v
+            })
+            .collect();
         let mut out = Vec::with_capacity(imgs.len());
-        for chunk in imgs.chunks(32) {
-            let mut data = Vec::with_capacity(chunk.len() * 3 * (INPUT * INPUT) as usize);
-            for img in chunk {
-                preprocess(img, &mut data);
-            }
+        for chunk in pixels.chunks(32) {
+            let data = chunk.concat();
             let shape = [chunk.len(), 3, INPUT as usize, INPUT as usize];
             let tensor = ort::value::Tensor::from_array((shape, data))?;
             let mut session = self.session.lock().unwrap();
