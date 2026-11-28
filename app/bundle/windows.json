@@ -1,5 +1,0 @@
-{
-  "bundle": {
-    "resources": { "bundle/lib/webgpu_dawn.dll": "webgpu_dawn.dll" }
-  }
-}

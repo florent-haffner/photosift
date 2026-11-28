@@ -2,7 +2,7 @@
 
 PhotoSift est une application de bureau locale écrite en Rust (macOS, Windows, Linux). Un cœur Rust sauvegarde,
 analyse, fait juger les photos par un modèle d'images local sur le GPU puis par Claude, et s'arrête pour la revue avant
-tout changement. L'interface est une page web (HTML, CSS, JS sans build) affichée dans une fenêtre native Tauri.
+tout changement. L'interface est native, en Rust elle aussi (egui), dans le même processus que le moteur.
 
 La version 0.2 (Python, LangGraph, Agent SDK) reste disponible sous le tag `v0.2.0`.
 
@@ -10,14 +10,11 @@ La version 0.2 (Python, LangGraph, Agent SDK) reste disponible sous le tag `v0.2
 
 ```mermaid
 flowchart LR
-  subgraph "Fenêtre (Tauri : WebKit / WebView2 / WebKitGTK)"
-    UI[web/index.html, app.js, app.css]
-  end
-  subgraph "Cœur Rust (crates/photosift-core)"
-    SRV[server.rs<br/>HTTP 127.0.0.1, clé de session]
-    API[api.rs<br/>routes JSON, fichiers]
+  subgraph "Application (un seul processus Rust)"
+    UI[app/ : egui<br/>accueil, assistant, progression, revue]
     JOBS[jobs.rs<br/>threads, étapes, reprise]
     PIPE[pipeline.rs<br/>contenu des étapes]
+    REV[review.rs<br/>éléments, périodes, décisions]
     CAT[(catalog.sqlite<br/>par tri)]
     LIB[(library.sqlite<br/>par photothèque)]
   end
@@ -27,7 +24,8 @@ flowchart LR
   OLL[[Ollama<br/>Qwen, VLM local]]
   CLA[[CLI claude<br/>abonnement claude.ai]]
 
-  UI <-->|JSON + vignettes| SRV --> API --> JOBS --> PIPE
+  UI --> JOBS --> PIPE
+  UI --> REV --> CAT
   PIPE <--> CAT
   PIPE <--> LIB
   PIPE <-->|sources.rs| SRC
@@ -39,10 +37,10 @@ flowchart LR
 
 | Crate / dossier | Rôle |
 |---|---|
-| `crates/photosift-core` | Tout le métier : sources, médias, RAW, heuristiques, catalogue, mémoire, sauvegarde, pré-tri, Claude, étapes, tris, API, serveur |
-| `app/` | L'application de bureau : démarre le serveur du cœur sur un port libre et ouvre une fenêtre dessus (une trentaine de lignes) |
-| `crates/photosift-cli` | `photosift` en ligne de commande : `serve` (interface dans un navigateur), `status`, `model`, `scan`, `calibrate` |
-| `web/` | L'interface, embarquée dans le binaire à la compilation (`include_dir`) |
+| `crates/photosift-core` | Tout le métier : sources, médias, RAW, heuristiques, catalogue, mémoire, sauvegarde, pré-tri, Claude, étapes, tris, revue |
+| `app/` | L'application egui : thème, polices système et icônes Phosphor, écrans, vignettes, tests `egui_kittest` |
+| `crates/photosift-cli` | `photosift` en ligne de commande : `status`, `model`, `scan`, `calibrate` |
+| `packaging/` | Les installateurs par système (cargo-packager), bibliothèque GPU comprise |
 | `models/siglip_classes.json` | Les embeddings de texte des catégories (zero-shot), calculés une fois par `scripts/siglip_classes.py` |
 
 ## Le workflow
@@ -101,7 +99,7 @@ LangGraph dans la version 0.2, ici sans dépendance.
 | Intégration | Comment | Pourquoi ainsi |
 |---|---|---|
 | **Claude** | `vision.rs` lance `claude -p --input-format stream-json --output-format stream-json --json-schema …` : un message avec les images en base64 (640 px), sans outils, sans réglages ni `CLAUDE.md`, sans MCP, sans session enregistrée, `ANTHROPIC_API_KEY` retirée | Utilise l'abonnement claude.ai du CLI déjà connecté ; pas de clé API ni de SDK. Le format de sortie est couvert par un test |
-| **SigLIP** | `ort` (ONNX Runtime 1.31) sur l'encodeur d'images `Xenova/siglip-base-patch16-224` en fp16 (deux fois plus rapide sur GPU que le fp32, même résultat). Un seul chemin GPU pour les trois systèmes : le moteur WebGPU d'ONNX Runtime (Dawn), qui passe par Metal sur macOS, Direct3D 12 sous Windows et Vulkan sous Linux. CUDA et DirectML restent des options de compilation. Dawn (le moteur WebGPU) est une bibliothèque partagée livrée dans chaque installateur (`app/bundle/<système>.json`) ; sous Linux elle exige glibc 2.38. Un accélérateur qui échoue retombe sur tous les cœurs du CPU. Les embeddings de texte sont précalculés | Pas de PyTorch ni de tokenizer à embarquer ; même résultat que le modèle de référence, GPU compris (test `siglip_matches_the_reference_model`). CoreML refuse cet export, et la version int8 s'écarte trop du modèle (cosinus 0,90) |
+| **SigLIP** | `ort` (ONNX Runtime 1.31) sur l'encodeur d'images `Xenova/siglip-base-patch16-224` en fp16 (deux fois plus rapide sur GPU que le fp32, même résultat). Un seul chemin GPU pour les trois systèmes : le moteur WebGPU d'ONNX Runtime (Dawn), qui passe par Metal sur macOS, Direct3D 12 sous Windows et Vulkan sous Linux. CUDA et DirectML restent des options de compilation. Dawn (le moteur WebGPU) est une bibliothèque partagée livrée dans chaque installateur (`packaging/<système>.json`) ; sous Linux elle exige glibc 2.38. Un accélérateur qui échoue retombe sur tous les cœurs du CPU. Les embeddings de texte sont précalculés | Pas de PyTorch ni de tokenizer à embarquer ; même résultat que le modèle de référence, GPU compris (test `siglip_matches_the_reference_model`). CoreML refuse cet export, et la version int8 s'écarte trop du modèle (cosinus 0,90) |
 | **VLM local** | API HTTP d'Ollama (`/api/generate`, image en base64, température 0), par exemple `qwen3.6:27b` | Utilise les modèles déjà installés |
 | **JPEG** | `jpeg-decoder` avec réduction DCT (1/2, 1/4, 1/8) jusqu'à 1 280 px, `fast_image_resize` (SIMD), `jpeg-encoder` | Le décodage réduit évite de décompresser 12 Mpx pour en garder 1,6 |
 | **HEIC / AVIF** | macOS : ImageIO (décodeur matériel). Linux : `heif-dec` / `heif-convert` (paquet libheif-examples), ou libheif liée avec la fonctionnalité `heif`. Windows et secours : ffmpeg | libheif ≥ 1.18, exigée par `libheif-rs`, n'est pas encore dans les distributions courantes |
@@ -111,32 +109,26 @@ LangGraph dans la version 0.2, ici sans dépendance.
 | **Partages réseau** | Montés par le système : « Se connecter » lance `open smb://…` (macOS) ou `gio mount` (Linux) ; chemin UNC direct sous Windows | Le système garde le mot de passe dans son trousseau ; PhotoSift ne le voit jamais |
 | **Programmes externes** | `tools.rs` les cherche dans le PATH, dans les dossiers d'installation courants, puis via le shell de connexion | Une app lancée depuis le Finder n'hérite pas du PATH du terminal |
 
-## Interface et API
+## Interface
 
-L'interface est en HTML, CSS et JS sans étape de build : routeur par `#hash`, i18n FR/EN, thèmes clair, sombre et
-système. Palette : gris anthracite et lumières chaudes (orange, rouge corail, violet). Elle n'interroge le cœur que
-pendant qu'un tri travaille.
+L'interface est en egui (rendu immédiat sur le GPU, identique sur les trois systèmes), dans `app/src` :
 
-| Route | Rôle |
+| Module | Rôle |
 |---|---|
-| `GET /api/system` | Version, Claude connecté, ffmpeg, HEIC, modèle local et GPU, modèles Ollama, politique par défaut |
-| `GET /api/places`, `GET /api/browse`, `POST /api/mount` | Sélecteur de dossiers ; montage d'un partage SMB par le système |
-| `GET/POST /api/models/siglip` | État et téléchargement du modèle local |
-| `GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}` | Lister, créer, suivre, retirer un tri |
-| `POST /api/jobs/{id}/cancel`, `resume` | Arrêter, reprendre |
-| `GET /api/jobs/{id}/periods`, `items` | Revue : compteurs par période, éléments paginés par onglet |
-| `POST /api/jobs/{id}/decisions` | Garder ou supprimer des éléments, ou une période entière |
-| `POST /api/jobs/{id}/apply`, `undo` | Appliquer (corbeille ou suppression), annuler |
-| `GET /api/jobs/{id}/thumb/{item}`, `original/{item}`, `POST …/open/{item}` | Vignettes, original, ouverture dans l'app du système |
+| `app.rs` | La fenêtre : halos de couleur en fond, barre du haut (Claude, thème, langue), navigation, notifications, `--screenshot` |
+| `home.rs`, `wizard.rs` | Accueil et tris récents ; assistant en trois étapes, sélecteur de dossier natif (`rfd`), montage SMB, téléchargement du modèle |
+| `job.rs` | Progression (étapes, journal, contenu de la photothèque), résultat et annulation |
+| `review.rs` | Périodes, onglets, grille virtualisée de vignettes, visionneuse au clavier, application des choix |
+| `thumbs.rs` | Vignettes décodées en tâche de fond, envoyées au GPU, oubliées au-delà d'un budget (900) |
+| `theme.rs`, `widgets.rs`, `fonts.rs` | Palette anthracite et couleurs chaudes, cartes translucides, boutons dégradés ; polices système |
+| `i18n.rs`, `format.rs`, `prefs.rs` | Textes FR/EN, nombres et dates, préférences (thème, langue, derniers réglages) |
 
-**Sécurité.** Le serveur n'écoute que sur 127.0.0.1, sur un port libre tiré au démarrage. La fenêtre l'ouvre avec
-une clé de session aléatoire, échangée contre un cookie `HttpOnly; SameSite=Strict` : sans lui, l'API répond 403. Il
-refuse tout autre en-tête `Host` (DNS rebinding) et exige un en-tête `X-PhotoSift` sur toute écriture (requêtes
-inter-sites). Claude ne reçoit que des vignettes de 640 px et les noms de fichiers.
+L'interface appelle directement le moteur (`JobManager`, `review`) : pas de serveur ni de port réseau. Elle relit
+l'état d'un tri toutes les 500 ms pendant qu'il travaille.
 
 ## Concurrence
 
-- **Un thread par tri** exécute les étapes ; l'interface interroge `GET /api/jobs/{id}` pendant qu'il travaille.
+- **Un thread par tri** exécute les étapes ; l'interface relit son état toutes les 500 ms pendant qu'il travaille.
 - **Analyse** : Rayon, un thread par cœur ; les résultats remontent par un canal et sont écrits par lots.
 - **Claude** : N threads (3 par défaut) se partagent la file des lots ; chaque lot est un processus `claude`.
   Nouvelle tentative avec attente exponentielle ; arrêt net si la connexion au compte manque.
@@ -146,12 +138,12 @@ inter-sites). Claude ne reçoit que des vignettes de 640 px et les noms de fichi
 ## Étendre
 
 - **Nouvelle catégorie** : `config::CATEGORIES` et `default_policy` ; la consigne de `vision.rs` ; `prefilter::CLASSES`
-  et les descriptions de `scripts/siglip_classes.py` (puis relancer le script) ; les libellés de `web/app.js` ; les
+  et les descriptions de `scripts/siglip_classes.py` (puis relancer le script) ; les libellés de `app/src/i18n.rs` ; les
   raisons dans `i18n.rs`.
 - **Nouveau signal local** : `heuristics::analyse` ou `pipeline::analyse_one`, puis la priorité dans
   `pipeline::combine`.
 - **Nouvelle étape** : une fonction dans `pipeline.rs`, une entrée dans `pipeline::STEPS` et dans le `match` de
-  `jobs.rs`, et dans `STEPS` de `web/app.js`.
+  `jobs.rs`, et dans `STEPS` de `app/src/job.rs`.
 - **Nouvelle source** (WebDAV, Synology Photos…) : aujourd'hui `sources::Source` est un dossier ; en faire un trait
   avec `walk`, `read`, `move_to`, `remove`.
 
@@ -159,9 +151,9 @@ inter-sites). Claude ne reçoit que des vignettes de 640 px et les noms de fichi
 
 | Commande | Couvre |
 |---|---|
-| `make check` | `cargo fmt`, clippy sans avertissement (avec et sans le modèle local), tests : unitaires, tri complet sur une photothèque synthétique avec un faux Claude (sauvegarde, revue par l'API, corbeille, rangement, annulation, mémoire), reprise après arrêt, protection HTTP. Ni réseau, ni GPU, ni Claude |
+| `make check` | `cargo fmt`, clippy sans avertissement (avec et sans le modèle local), tests : unitaires, tri complet sur une photothèque synthétique avec un faux Claude (sauvegarde, revue, corbeille, rangement, annulation, mémoire), reprise après arrêt, et l'interface de bout en bout (`egui_kittest` : accueil, assistant, tri avec un faux Claude, décisions en revue). Ni réseau, ni GPU, ni Claude |
 | `make test-gpu` | Le vrai SigLIP sur le GPU de la machine, comparé au modèle de référence |
 | `make calibrate DIR=…` | Pré-tri face à Claude sur un échantillon d'une vraie photothèque (ne modifie rien) |
 | `make samples` | Une photothèque de test libre de droits (Openverse, raw.pixls.us) dans `samples/` |
 | CI (`.github/workflows/ci.yml`) | Les mêmes vérifications et les installateurs sur macOS, Linux et Windows, gardés comme artefacts |
-| Release (`release.yml`) | Au tag `vX.Y.Z` : `.dmg`, `.msi` et `.exe`, `.deb` et AppImage dans la release GitHub |
+| Release (`release.yml`) | Au tag `vX.Y.Z` : `.dmg`, `.exe`, `.deb` et AppImage dans la release GitHub |

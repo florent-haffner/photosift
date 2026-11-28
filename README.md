@@ -10,8 +10,8 @@ par exemple), qui classe automatiquement et se souvient d'un tri à l'autre.
 
 ![Revue mois par mois](docs/screenshots/review-dark.jpg)
 
-- **Une application de bureau** pour macOS, Windows et Linux, écrite en Rust (Tauri), claire ou sombre, en français
-  ou en anglais, utilisable au clavier.
+- **Une application de bureau native** pour macOS, Windows et Linux, entièrement en Rust (egui) :
+  pas de navigateur ni de technologie web. Claire ou sombre, en français ou en anglais, utilisable au clavier.
 - **Le GPU sur les trois systèmes**, par un seul chemin (WebGPU) : Metal sur Mac, Direct3D 12 sous Windows,
   Vulkan sous Linux ; le processeur si aucun GPU ne répond. CUDA et DirectML restent disponibles en option.
 - **Des modèles locaux en renfort** : un VLM d'Ollama (Qwen, Gemma…) peut trancher avant Claude.
@@ -24,7 +24,7 @@ pour une version de développement) :
 | Système | Fichier |
 |---|---|
 | macOS (Apple Silicon) | `PhotoSift_x.y.z_aarch64.dmg` |
-| Windows | `PhotoSift_x.y.z_x64-setup.exe` ou `.msi` |
+| Windows | `PhotoSift_x.y.z_x64-setup.exe` |
 | Linux (glibc 2.38 ou plus : Ubuntu 24.04, Debian 13, Fedora 39…) | `photosift_x.y.z_amd64.deb` ou `.AppImage` |
 
 Les installateurs ne sont pas encore signés. La première fois, macOS demande de passer par Réglages Système ›
@@ -118,8 +118,8 @@ l'architecture dans [docs/architecture.md](docs/architecture.md), le passage de 
 
 ## Sécurité et vie privée
 
-- Tout tourne sur votre machine. Le cœur n'écoute que sur `127.0.0.1`, sur un port tiré au hasard, et n'obéit qu'à
-  la fenêtre de PhotoSift (clé de session, cookie `SameSite=Strict`, contrôle de l'en-tête `Host`).
+- Tout tourne sur votre machine, dans un seul processus : l'interface appelle directement le moteur, aucun port
+  réseau n'est ouvert.
 - Claude reçoit uniquement des vignettes de 640 px et le nom des fichiers, jamais les originaux. Le CLI est lancé sans
   vos réglages, sans `CLAUDE.md`, sans outils ni serveurs MCP. `ANTHROPIC_API_KEY` est retirée de son environnement :
   c'est toujours l'abonnement qui est utilisé.
@@ -139,8 +139,8 @@ l'architecture dans [docs/architecture.md](docs/architecture.md), le passage de 
 
 ## Développement
 
-Il faut Rust (stable) et Node (pour l'outil Tauri qui fabrique les installateurs). Sous Linux :
-`libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev`.
+Il faut Rust (stable), et cargo-packager pour les installateurs (`cargo install cargo-packager --locked`). Sous
+Linux : `libgtk-3-dev libxkbcommon-dev libwayland-dev` (sélecteur de dossiers, fenêtre).
 
 ```bash
 make check
@@ -150,38 +150,30 @@ make check
 make run
 ```
 
-```bash
-make serve
-```
-
 | Commande | Rôle |
 |---|---|
-| `make check` | Formatage, clippy sans avertissement, tests (sans Claude, sans réseau, sans GPU) |
+| `make check` | Formatage, clippy sans avertissement, tests du moteur et de l'interface (egui_kittest), sans Claude, réseau ni GPU |
 | `make run` | L'application de bureau |
-| `make serve` | L'interface dans un navigateur, servie depuis `web/` sans recompiler (<http://127.0.0.1:8765/?k=dev>) |
-| `make bundle`, `make install` | L'installateur de ce système, dans `target/release/bundle/` ; sur Mac, `install` copie l'app dans `/Applications` |
+| `make bundle`, `make install` | Les installateurs de ce système dans `target/release/packages/` ; sur Mac, `install` copie l'app dans `/Applications` |
 | `make ci` | La CI GitHub sur la branche courante : vérifications et installateurs des trois systèmes |
 | `make model`, `make test-gpu` | Télécharger SigLIP ; le vérifier sur le GPU face au modèle de référence |
 | `make samples` | Une photothèque de test sous licence libre dans `samples/` (Openverse, raw.pixls.us) |
 | `make calibrate DIR=…` | Mesurer le pré-tri face à Claude sur un échantillon (ne modifie rien) |
+| `make screenshots` | Les captures du README, faites par l'app elle-même (`--screenshot`) après un vrai tri |
 | `FEATURES=cuda make run` | SigLIP sur CUDA au lieu de WebGPU (Linux, CUDA et cuDNN installés) ; `directml` sous Windows |
 
 ```
 crates/photosift-core/src/
   jobs.rs        tris en arrière-plan, étapes, reprise après arrêt
   pipeline.rs    backup → explore → analyse → duplicates → prefilter → vision → organise → review ⏸ → apply
-  catalog.rs     catalogue SQLite par tri
-  library.rs     mémoire par photothèque (analyses, verdicts, choix, embeddings)
+  review.rs      ce que la revue lit et change : éléments, périodes, décisions
+  catalog.rs     catalogue SQLite par tri ; library.rs : mémoire par photothèque
   vision.rs      Claude via le CLI : lots d'images, sortie JSON imposée
-  prefilter.rs   SigLIP (ONNX Runtime), tête apprise sur les verdicts de Claude, VLM Ollama
-  media.rs       décodage réduit, EXIF, HEIC, vignettes, vidéo (ffmpeg)
-  raw.rs         RAW : métadonnées TIFF / CR3, aperçu intégré
-  heuristics.rs  captures, netteté, images uniformes, dHash
-  backup.rs      zip / 7z, vérification, espace disque
-  sources.rs     dossiers, partages montés, sélecteur
-  api.rs         routes de l'interface ; server.rs : HTTP local et sa protection
-app/             l'application Tauri ; crates/photosift-cli : photosift serve|status|model|scan|calibrate
-web/             l'interface (HTML, CSS, JS sans build)
+  prefilter.rs   SigLIP (ONNX Runtime, WebGPU), tête apprise sur les verdicts de Claude, VLM Ollama
+  media.rs       décodage réduit, EXIF, HEIC, vignettes, vidéo (ffmpeg) ; raw.rs : RAW
+  heuristics.rs  captures, netteté, images uniformes, dHash ; backup.rs : zip / 7z vérifiés
+app/src/         l'application egui : home, wizard, job (progression), review (grille, visionneuse), thèmes
+crates/photosift-cli   photosift status|model|scan|calibrate
 ```
 
 Mode terminal :

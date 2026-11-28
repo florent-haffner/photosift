@@ -77,7 +77,7 @@ const COLUMNS: &[&str] = &[
     "local_conf",
 ];
 
-const DECISION_SQL: &str = "COALESCE(user_decision, auto_decision, 'review')";
+pub(crate) const DECISION_SQL: &str = "COALESCE(user_decision, auto_decision, 'review')";
 
 pub struct Catalog {
     db: Mutex<Connection>,

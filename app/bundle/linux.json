@@ -1,5 +1,0 @@
-{
-  "bundle": {
-    "resources": { "bundle/lib/libwebgpu_dawn.so": "libwebgpu_dawn.so" }
-  }
-}

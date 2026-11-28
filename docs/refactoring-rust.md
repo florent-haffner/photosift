@@ -1,15 +1,16 @@
 # Compte rendu : passage de PhotoSift en Rust (0.2 → 0.3)
 
 Novembre 2026. La version Python (FastAPI, LangGraph, Claude Agent SDK, PyTorch) est figée sous le tag `v0.2.0`. La
-version 0.3 est une application de bureau en Rust, avec la même interface et les mêmes étapes.
+version 0.3 est une application de bureau 100 % Rust, avec les mêmes écrans et les mêmes étapes, dans une interface
+native egui.
 
 ## Résumé
 
 - **But** : une vraie application de bureau, simple à installer sur macOS, Windows et Linux, sans Python, uv ni
   PyTorch à mettre en place.
 - **Fait** : tout le cœur est porté. LangGraph est remplacé par une machine à états, l'Agent SDK par un appel direct
-  au CLI `claude`, PyTorch par ONNX Runtime. Une coquille Tauri affiche l'interface.
-- **Gagné** : un installateur de 13 Mo, un démarrage instantané, HEIC environ 3 fois plus rapide sur Mac, une
+  au CLI `claude`, PyTorch par ONNX Runtime. L'interface est native, en egui.
+- **Gagné** : une app native en un seul binaire (installateur macOS de 20 Mo), un démarrage instantané, HEIC environ 3 fois plus rapide sur Mac, une
   dépendance de moins au cycle de mises à jour de LangChain, un typage fort.
 - **Moins bien qu'avant** : sur Mac, le modèle d'images local tourne sur le GPU par WebGPU à 105 images/s (fp16),
   contre 145 avec PyTorch sur MPS en 0.2 (fp32) ; voir [gpu-mac.md](gpu-mac.md). Le SMB direct est remplacé par le montage du système.
@@ -20,7 +21,7 @@ version 0.3 est une application de bureau en Rust, avec la même interface et le
 
 | Python 0.2 | Rust 0.3 | Commentaire |
 |---|---|---|
-| `server.py` (FastAPI, uvicorn) | `api.rs` + `server.rs` (tiny_http) | Mêmes routes. Le serveur écoute sur un port tiré au hasard et n'obéit qu'à la fenêtre (clé de session, cookie `SameSite=Strict`) |
+| `server.py` (FastAPI, uvicorn) et `web/` | `app/` (egui) et `review.rs` | Plus de serveur ni de page web : l'interface native appelle directement le moteur. Une première version Tauri (page web dans une fenêtre) a été remplacée par egui, pour une app 100 % Rust |
 | `graph.py` + `jobs.py` (LangGraph, checkpoint SQLite) | `jobs.rs` | Étapes terminées notées dans `job.json` ; la reprise repose sur le catalogue, comme avant |
 | `vision.py` (Agent SDK) | `vision.rs` | `claude -p --input-format stream-json --output-format stream-json --json-schema …`, sans outils, sans réglages, sans MCP |
 | `prefilter.py` (PyTorch, open_clip) | `prefilter.rs` (ort, ONNX Runtime 1.31) | Encodeur d'images `Xenova/siglip-base-patch16-224` ; embeddings de texte précalculés (`models/siglip_classes.json`) ; tête logistique avec ndarray |
@@ -29,12 +30,12 @@ version 0.3 est une application de bureau en Rust, avec la même interface et le
 | `catalog.py`, `library.py` | `catalog.rs`, `library.rs` (rusqlite) | Mêmes schémas SQLite |
 | `backup.py` (zipfile, py7zr) | `backup.rs` (zip, sevenz-rust2) | Archives relues et vérifiées |
 | `sources.py` (SMB direct par smbprotocol) | `sources.rs` | Partages montés par le système ; bouton « Se connecter » |
-| `cli.py` | `crates/photosift-cli` | `serve`, `status`, `model`, `scan`, `calibrate` |
-| — | `app/` (Tauri 2) | Fenêtre native, installateurs `.dmg`, `.msi` / `.exe`, `.deb` / AppImage |
-| `web/` | `web/` | Repris ; nouvelle palette (anthracite, orange, corail, violet), modèle local téléchargeable depuis l'assistant |
+| `cli.py` | `crates/photosift-cli` | `status`, `model`, `scan`, `calibrate` |
+| — | `packaging/` (cargo-packager) | Installateurs `.dmg`, `.exe`, `.deb`, AppImage, bibliothèque GPU comprise |
 
-Volume : 4 241 lignes de Python (plus 1 169 de tests) deviennent 5 994 lignes de Rust, tests unitaires compris, plus
-315 lignes de tests d'intégration. Le binaire de l'application fait 31 Mo, et l'installateur macOS 13 Mo.
+Volume : 4 241 lignes de Python (plus 1 169 de tests) et 1 100 lignes de web deviennent 5 717 lignes de Rust pour le
+moteur (tests unitaires compris), 3 347 pour l'interface egui et 277 de tests d'intégration. Le binaire de
+l'application fait 40 Mo, l'installateur macOS 20 Mo.
 
 ## LangGraph : ce que son retrait a changé
 
@@ -108,7 +109,7 @@ Ce qui est en place :
 - `make test-gpu` : SigLIP sur le GPU du Mac par WebGPU, identique au modèle de référence.
 - `make check` : formatage, clippy sans avertissement (avec et sans le modèle local), 20 tests. Parmi eux, un tri
   complet sur une photothèque synthétique : sauvegarde, faux Claude, revue par l'API, corbeille, rangement par date,
-  annulation, mémoire d'un tri à l'autre. S'y ajoutent la reprise après arrêt et la protection HTTP.
+  annulation, mémoire d'un tri à l'autre. S'y ajoutent la reprise après arrêt et un test de l'interface de bout en bout (`egui_kittest`).
 - SigLIP en Rust donne le même résultat que le modèle de référence Python (cosinus > 0,98).
 - Un vrai tri dans l'interface, avec le vrai Claude : 75 photos, 6 requêtes, aucune en échec, explications en
   français.

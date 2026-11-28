@@ -107,3 +107,27 @@ pub fn command(program: &Path) -> Command {
     }
     cmd
 }
+
+/// Show a file in the system's file manager (Finder, Explorer, the Linux file manager).
+pub fn reveal(path: &Path) -> std::io::Result<()> {
+    if cfg!(target_os = "macos") {
+        Command::new("open").arg("-R").arg(path).spawn()?;
+    } else if cfg!(windows) {
+        command(Path::new("explorer")).arg(format!("/select,{}", path.display())).spawn()?;
+    } else {
+        Command::new("xdg-open").arg(path.parent().unwrap_or(path)).spawn()?;
+    }
+    Ok(())
+}
+
+/// Open a file with its default app (Photos / Preview, the Photos app, the image viewer…).
+pub fn open(path: &Path) -> std::io::Result<()> {
+    if cfg!(target_os = "macos") {
+        Command::new("open").arg(path).spawn()?;
+    } else if cfg!(windows) {
+        command(Path::new("cmd")).args(["/C", "start", ""]).arg(path).spawn()?;
+    } else {
+        Command::new("xdg-open").arg(path).spawn()?;
+    }
+    Ok(())
+}

@@ -1,8 +1,7 @@
 //! PhotoSift: maintenance of large photo libraries. Backup, analysis, local GPU pre-sorting, Claude, review and
-//! apply, with an undoable trash. The desktop app (`app/`) and the command line (`photosift`) are thin shells
+//! apply, with an undoable trash. The desktop app (`app/`, egui) and the command line (`photosift`) are shells
 //! around this crate.
 
-pub mod api;
 pub mod backup;
 pub mod catalog;
 pub mod config;
@@ -17,7 +16,9 @@ pub mod media;
 pub mod pipeline;
 pub mod prefilter;
 pub mod raw;
-pub mod server;
+pub mod review;
 pub mod sources;
 pub mod tools;
 pub mod vision;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,11 +1,13 @@
 [package]
 name = "photosift-app"
-description = "PhotoSift desktop app"
+description = "PhotoSift desktop app (egui)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# The executable keeps a lower-case name: on a case-insensitive disk, "PhotoSift" and the CLI's "photosift" would
+# be the same file in target/. The packages name it PhotoSift.
 [[bin]]
 name = "photosift-app"
 path = "src/main.rs"
@@ -13,17 +15,24 @@ path = "src/main.rs"
 [features]
 default = ["siglip", "webgpu"]
 siglip = ["photosift-core/siglip"]
+webgpu = ["photosift-core/webgpu"]
 cuda = ["photosift-core/cuda"]
 directml = ["photosift-core/directml"]
-webgpu = ["photosift-core/webgpu"]
 heif = ["photosift-core/heif"]
-# Tauri's own flag: the CLI enables it for `tauri build` (assets embedded, no dev server).
-custom-protocol = ["tauri/custom-protocol"]
-
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
 
 [dependencies]
 photosift-core = { workspace = true, default-features = false }
 anyhow.workspace = true
-tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+chrono = "0.4"
+eframe = "0.37"
+egui = "0.37"
+egui-pop-phosphor = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rayon = "1"
+rfd = "0.18"
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["eframe"] }
+tempfile = "3"

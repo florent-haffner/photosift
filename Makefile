@@ -6,11 +6,10 @@ empty :=
 space := $(empty) $(empty)
 export PATH := $(subst $(space),:,$(RUST_BIN)):$(PATH)
 CARGO ?= $(firstword $(wildcard $(addsuffix /cargo,$(RUST_BIN))) cargo)
-TAURI := npx --yes @tauri-apps/cli@2
 FEATURES ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help run serve check fmt fmt-check lint test test-gpu bundle install model status calibrate samples \
+.PHONY: help run check fmt fmt-check lint test test-gpu bundle install model status calibrate samples \
         screenshots ci push clean
 
 help: ## List the tasks
@@ -18,9 +17,6 @@ help: ## List the tasks
 
 run: ## Start the desktop app (release build)
 	$(CARGO) run --release -p photosift-app $(if $(FEATURES),--features $(FEATURES))
-
-serve: ## The interface in a browser, served from ./web without rebuilding (http://127.0.0.1:8765/?k=dev)
-	PHOTOSIFT_WEB_DIR=web $(CARGO) run --release -p photosift-cli -- serve --key dev
 
 check: fmt-check lint test ## Formatting, clippy without warnings, tests (no Claude call, no model download)
 
@@ -33,7 +29,6 @@ fmt-check:
 lint:
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
 	$(CARGO) clippy -p photosift-core --all-targets --no-default-features -- -D warnings
-	node --check web/app.js
 
 test:
 	$(CARGO) test --workspace
@@ -41,15 +36,15 @@ test:
 test-gpu: model ## Also check SigLIP on this machine's GPU against the reference model
 	$(CARGO) test --release -p photosift-core --features webgpu -- --ignored siglip
 
-bundle: ## Installable app for this system (.dmg / .msi + .exe / .deb + .AppImage) in target/release/bundle
-	PATH="$(PATH)" scripts/bundle.sh $(FEATURES)
+bundle: ## Installers of this system in target/release/packages (.app + .dmg / .deb + AppImage / setup .exe)
+	PATH="$(PATH)" scripts/package.sh $(FEATURES)
 
-install: bundle ## macOS: copy PhotoSift.app to /Applications (elsewhere: run the installer from target/release/bundle)
+install: bundle ## macOS: copy PhotoSift.app to /Applications (elsewhere: run the installer from target/release/packages)
 ifeq ($(shell uname),Darwin)
-	ditto target/release/bundle/macos/PhotoSift.app /Applications/PhotoSift.app
+	ditto target/release/packages/PhotoSift.app /Applications/PhotoSift.app
 	@echo "PhotoSift.app is in /Applications"
 else
-	@echo "Installers are in target/release/bundle/"
+	@echo "Installers are in target/release/packages/"
 endif
 
 model: ## Download the local image model (SigLIP fp16, ~190 MB, once)
@@ -64,9 +59,9 @@ calibrate: ## Measure the local pre-sorting against Claude: make calibrate DIR=~
 samples: ## Download a freely licensed test library into ./samples (Openverse + raw.pixls.us)
 	python3 scripts/fetch_samples.py
 
-screenshots: ## Regenerate docs/screenshots from a real cleanup of ./samples (Playwright + Chrome)
-	$(CARGO) build --release -p photosift-cli
-	uv run --no-project --with playwright --with pillow python scripts/screenshots.py
+screenshots: ## Regenerate docs/screenshots from a real cleanup of ./samples (the app captures its own window)
+	$(CARGO) build --release -p photosift-cli -p photosift-app
+	scripts/screenshots.sh
 
 ci: ## Run the GitHub CI on the current branch (checks + installers for the three systems), then `gh run watch`
 	gh workflow run ci.yml --ref $$(git branch --show-current)

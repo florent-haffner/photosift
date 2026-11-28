@@ -1,0 +1,32 @@
+{
+  "productName": "PhotoSift",
+  "version": "@VERSION@",
+  "identifier": "app.photosift.desktop",
+  "description": "Tidy up years of photos: backup, local GPU sorting, Claude, review, undoable apply.",
+  "category": "Photography",
+  "copyright": "MIT",
+  "binaries": [
+    {
+      "path": "photosift-app",
+      "main": true
+    }
+  ],
+  "icons": [
+    "app/icons/32x32.png",
+    "app/icons/128x128.png",
+    "app/icons/128x128@2x.png",
+    "app/icons/icon.icns",
+    "app/icons/icon.ico"
+  ],
+  "formats": [
+    "nsis"
+  ],
+  "resources": [
+    {
+      "src": "target/release/gpu/webgpu_dawn.dll",
+      "target": "webgpu_dawn.dll"
+    }
+  ],
+  "binariesDir": "target/release",
+  "outDir": "target/release/packages"
+}

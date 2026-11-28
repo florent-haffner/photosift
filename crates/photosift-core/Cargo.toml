@@ -26,11 +26,9 @@ chrono = "0.4"
 dirs = "6"
 fast_image_resize = { version = "5", features = ["image"] }
 fastrand = "2"
-form_urlencoded = "1"
 half = "2"
 fs4 = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "bmp", "tiff", "jpeg"] }
-include_dir = "0.7"
 jpeg-decoder = "0.3"
 jpeg-encoder = "0.6"
 kamadak-exif = "0.6"
@@ -41,7 +39,6 @@ regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sevenz-rust2 = { version = "0.13", default-features = false, features = ["compress", "util"] }
 sha1 = "0.10"
-tiny_http = "0.12"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }

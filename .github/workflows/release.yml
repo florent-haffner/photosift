@@ -41,30 +41,30 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: System libraries (WebKitGTK)
+      - name: System libraries (GTK for the file dialog, Wayland/X11)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev patchelf file
+          sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev libssl-dev patchelf file fuse libfuse2
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - name: cargo-packager
+        uses: taiki-e/install-action@v2
         with:
-          node-version: 22
-      - name: Installable app (Tauri)
+          tool: cargo-packager
+      - name: Installers
         shell: bash
-        run: scripts/bundle.sh ${{ matrix.features }}
+        run: scripts/package.sh ${{ matrix.features }}
       - name: Upload to the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(target/release/bundle/{dmg/*.dmg,nsis/*.exe,msi/*.msi,deb/*.deb,appimage/*.AppImage})
+          files=(target/release/packages/{*.dmg,*.exe,*.deb,*.AppImage})
           for f in "${files[@]}"; do
             if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
           done

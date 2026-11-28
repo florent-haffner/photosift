@@ -126,7 +126,7 @@ impl JobSettings {
         Ok(s)
     }
 
-    fn validate(&mut self) -> anyhow::Result<()> {
+    pub fn validate(&mut self) -> anyhow::Result<()> {
         fn one_of(field: &str, value: &str, allowed: &[&str]) -> anyhow::Result<()> {
             anyhow::ensure!(allowed.contains(&value), "{field} must be one of {allowed:?}");
             Ok(())

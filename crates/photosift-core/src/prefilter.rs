@@ -124,6 +124,42 @@ pub fn download(progress: &dyn Fn(u64, u64)) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// A model download running in the background, for the interface.
+#[derive(Clone, Debug, Default)]
+pub struct DownloadState {
+    pub running: bool,
+    pub done: u64,
+    pub total: u64,
+    pub error: Option<String>,
+}
+
+static DOWNLOAD: std::sync::Mutex<DownloadState> =
+    std::sync::Mutex::new(DownloadState { running: false, done: 0, total: 0, error: None });
+
+pub fn download_state() -> DownloadState {
+    DOWNLOAD.lock().unwrap().clone()
+}
+
+/// Start downloading the model in a background thread (no-op if it is there or already coming).
+pub fn start_download() {
+    {
+        let mut d = DOWNLOAD.lock().unwrap();
+        if d.running || downloaded() {
+            return;
+        }
+        *d = DownloadState { running: true, total: MODEL_BYTES, ..Default::default() };
+    }
+    std::thread::spawn(|| {
+        let result = download(&|done, total| {
+            let mut d = DOWNLOAD.lock().unwrap();
+            (d.done, d.total) = (done, total);
+        });
+        let mut d = DOWNLOAD.lock().unwrap();
+        d.running = false;
+        d.error = result.err().map(|e| format!("{e:#}"));
+    });
+}
+
 /// SigLIP input: 224×224 (bicubic, aspect not kept, as the reference processor does), scaled to [-1, 1], CHW.
 #[cfg(feature = "siglip")]
 fn preprocess(img: &RgbImage, out: &mut Vec<f32>) {

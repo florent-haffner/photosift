@@ -1,5 +1,0 @@
-{
-  "bundle": {
-    "macOS": { "frameworks": ["bundle/lib/libwebgpu_dawn.dylib"] }
-  }
-}
