@@ -231,7 +231,7 @@ async function viewHome(app) {
     for (const j of jobs) {
       list.append(h("a", { class: "job-row", href: `#/job/${j.id}` },
         h("div", { style: "min-width:0" }, h("div", { class: "label" }, folderName(j.label)),
-          h("div", { class: "faint path", title: j.label }, `${fmtDate(j.created)} · `, h("bdi", {}, j.label))),
+          h("div", { class: "faint row-meta" }, h("span", { class: "when" }, fmtDate(j.created)), h("span", { class: "path", title: j.label }, h("bdi", {}, j.label)))),
         statusChip(j.status), h("span", { class: "muted" }, "›")));
     }
   } catch (e) { list.append(h("div", { class: "banner err" }, e.message)); }

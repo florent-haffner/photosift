@@ -174,7 +174,10 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
   color: var(--text); border: 1px solid transparent; transition: background .15s; }
 .job-row:hover { background: var(--glass-strong); border-color: var(--hairline); }
 .job-row .label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.job-row .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.job-row .row-meta { display: flex; gap: 10px; min-width: 0; }
+.job-row .when { flex: none; }
+/* Long paths are cut at the start (the folder name matters most); the date stays outside the right-to-left box. */
+.job-row .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .hero-art .ph i { background: rgba(255,255,255,.78); color: #111827; backdrop-filter: blur(8px); }
 
 /* Wizard */
