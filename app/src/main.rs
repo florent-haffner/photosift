@@ -10,6 +10,7 @@ mod i18n;
 mod job;
 mod prefs;
 mod review;
+mod settings;
 mod theme;
 mod thumbs;
 mod widgets;
@@ -37,7 +38,8 @@ fn main() -> eframe::Result {
         let args: Vec<String> = std::env::args().collect();
         args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
     };
-    let runner: vision::SharedRunner = Arc::new(vision::Cli);
+    photosift_core::update::clean_previous();
+    let runner: vision::SharedRunner = Arc::new(vision::Claude);
     let jobs = match JobManager::new(None, runner) {
         Ok(j) => j,
         Err(e) => {
@@ -62,7 +64,9 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             fonts::install(&cc.egui_ctx);
             theme::install(&cc.egui_ctx);
-            let screen = arg("--open-job").map(|id| app::Screen::Job(Box::new(job::JobView::new(&id))));
+            let screen = arg("--open-job")
+                .map(|id| app::Screen::Job(Box::new(job::JobView::new(&id))))
+                .or_else(|| std::env::args().any(|a| a == "--settings").then(|| app::Screen::Settings(Box::default())));
             let mut ps = app::PhotoSift::new(&cc.egui_ctx, jobs, screen);
             if let Some(path) = arg("--start") {
                 ps.start(path);

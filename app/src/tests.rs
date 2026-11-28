@@ -120,4 +120,29 @@ fn home_assistant_cleanup_and_review() {
     let after = photosift_core::review::totals(&ctx.catalog).unwrap();
     assert_eq!(after.delete, 0);
     assert_eq!(after.keep, before.keep + 1);
+
+    // settings: the API key is chosen, pasted, saved readable by the user only, and shown masked
+    let j = jobs.clone();
+    let mut h = Harness::builder().with_size([1360.0, 880.0]).build_eframe(move |cc| {
+        crate::fonts::install(&cc.egui_ctx);
+        crate::theme::install(&cc.egui_ctx);
+        PhotoSift::new(&cc.egui_ctx, j, None)
+    });
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Réglages").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(egui::accesskit::Role::RadioButton, "Clé API Anthropic").click();
+    h.run_steps(3);
+    assert_eq!(photosift_core::vision::Mode::load(), photosift_core::vision::Mode::Api);
+    let input = h.get_by_label("Clé API à enregistrer");
+    input.focus();
+    input.type_text("sk-ant-api03-test-0123456789-a1b2");
+    h.run_steps(2);
+    h.get_by_label("Enregistrer").click();
+    h.run_steps(3);
+    assert_eq!(photosift_core::vision::load_key().as_deref(), Some("sk-ant-api03-test-0123456789-a1b2"));
+    h.get_by_label_contains("sk-ant-…a1b2");
+    h.get_by_label("Supprimer la clé").click();
+    h.run_steps(3);
+    assert_eq!(photosift_core::vision::load_key(), None);
 }

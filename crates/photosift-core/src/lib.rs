@@ -14,11 +14,14 @@ pub mod jobs;
 pub mod library;
 pub mod media;
 pub mod pipeline;
+pub mod places;
 pub mod prefilter;
 pub mod raw;
 pub mod review;
 pub mod sources;
 pub mod tools;
+pub mod update;
 pub mod vision;
+pub mod xmp;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

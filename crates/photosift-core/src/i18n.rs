@@ -36,12 +36,12 @@ static FR: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         ("Applying… {done}/{total}", "Application… {done}/{total}"),
         ("Done", "Terminé"),
         ("Finished", "Terminé"),
-        ("Found {n} files ({gb} GB) in {src}", "{n} fichiers trouvés ({gb} Go) dans {src}"),
+        ("Found {n} files ({size}) in {src}", "{n} fichiers trouvés ({size}) dans {src}"),
         ("Backup skipped (disabled in the settings)", "Sauvegarde ignorée (désactivée dans les réglages)"),
         ("Backing up {n} files to {dest} ({fmt})", "Sauvegarde de {n} fichiers dans {dest} ({fmt})"),
         (
-            "Backup written and verified: {path} ({gb} GB, {s} s)",
-            "Sauvegarde écrite et vérifiée : {path} ({gb} Go, {s} s)",
+            "Backup written and verified: {path} ({size}, {s} s)",
+            "Sauvegarde écrite et vérifiée : {path} ({size}, {s} s)",
         ),
         (
             "Library layout: {patterns}; {img} images, {vid} videos, {raw} RAW, {other} other files",
@@ -72,12 +72,12 @@ static FR: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
             "Claude a terminé : {calls} requêtes sur l'abonnement, {failed} en échec",
         ),
         (
-            "Proposal: keep {keep}, delete {delete}, check {review} (frees {gb} GB)",
-            "Proposition : garder {keep}, supprimer {delete}, vérifier {review} (libère {gb} Go)",
+            "Proposal: keep {keep}, delete {delete}, check {review} (frees {size})",
+            "Proposition : garder {keep}, supprimer {delete}, vérifier {review} (libère {size})",
         ),
         (
-            "Applied: {moved} moved to {trash}, {deleted} deleted, {filed} filed by date, {gb} GB freed",
-            "Appliqué : {moved} déplacés dans {trash}, {deleted} supprimés, {filed} rangés par date, {gb} Go libérés",
+            "Applied: {moved} moved to {trash}, {deleted} deleted, {filed} filed by date, {size} freed",
+            "Appliqué : {moved} déplacés dans {trash}, {deleted} supprimés, {filed} rangés par date, {size} libérés",
         ),
         (
             "Undo: {restored} files restored, {failed} could not be moved back",
@@ -127,6 +127,14 @@ static FR: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         ("video that opens on a black or covered frame", "vidéo qui commence sur une image noire ou masquée"),
         ("very short video ({s} s), often started by mistake", "vidéo très courte ({s} s), souvent lancée par erreur"),
         ("motion part of a Live Photo", "partie animée d'une Live Photo"),
+        ("rejected in {tool}", "rejetée dans {tool}"),
+        ("rated {n} ★ in {tool}", "notée {n} ★ dans {tool}"),
+        ("edited in {tool}", "retouchée dans {tool}"),
+        ("your photo editor", "votre logiciel photo"),
+        (
+            "{n} photos already rated, rejected or edited in {tool}: your choice is kept, Claude skips them",
+            "{n} photos déjà notées, rejetées ou retouchées dans {tool} : votre choix est repris, Claude les saute",
+        ),
         ("{n} Live Photos: their video follows the photo", "{n} Live Photos : leur vidéo suit le sort de la photo"),
         (
             "{n} photos already known from an earlier cleanup: not read again",
@@ -147,6 +155,17 @@ static FR: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
             "{n} fichiers RAW sont associés à leur JPEG : ils seront jugés ensemble",
         ),
         ("Claude Code CLI not found", "CLI Claude Code introuvable"),
+        ("API key", "clé API"),
+        (
+            "Choose in the settings how PhotoSift reaches Claude",
+            "Choisissez dans les réglages comment PhotoSift accède à Claude",
+        ),
+        ("No API key saved", "Aucune clé API enregistrée"),
+        ("The API key was refused", "La clé API a été refusée"),
+        (
+            "This does not look like an Anthropic API key (sk-ant-…)",
+            "Ceci ne ressemble pas à une clé API Anthropic (sk-ant-…)",
+        ),
         (
             "Not signed in. Run `claude` in a terminal and sign in.",
             "Non connecté. Lancez `claude` dans un terminal et connectez-vous.",
@@ -173,17 +192,35 @@ pub fn tr(lang: &str, text: &str, vars: &[(&str, &dyn std::fmt::Display)]) -> St
 }
 
 /// Thousands separators the way each language writes them (1,234 / 1 234).
-pub fn num(lang: &str, n: impl Into<u64>) -> String {
-    let digits = n.into().to_string();
+pub fn num(lang: &str, n: impl Into<i128>) -> String {
+    let n = n.into();
+    let digits = n.unsigned_abs().to_string();
     let sep = if lang == "fr" { '\u{202f}' } else { ',' };
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(sep);
         }
         out.push(c);
     }
-    out
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+/// `v` with `places` decimals and the language's decimal mark.
+pub fn decimal(lang: &str, v: f64, places: usize) -> String {
+    let s = format!("{v:.places$}");
+    if lang == "fr" { s.replace('.', ",") } else { s }
+}
+
+/// A file size in decimal units: "1,2 Go" / "1.2 GB".
+pub fn bytes(lang: &str, b: i64) -> String {
+    let units = if lang == "fr" { ["o", "Ko", "Mo", "Go", "To"] } else { ["B", "KB", "MB", "GB", "TB"] };
+    if b <= 0 {
+        return format!("0 {}", units[0]);
+    }
+    let i = ((b as f64).log(1000.0).floor() as usize).min(4);
+    let v = b as f64 / 1000f64.powi(i as i32);
+    format!("{} {}", decimal(lang, v, if i > 1 { 1 } else { 0 }), units[i])
 }
 
 #[cfg(test)]
@@ -195,5 +232,8 @@ mod tests {
         assert_eq!(tr("fr", "low sharpness ({s})", &[("s", &12)]), "netteté faible (12)");
         assert_eq!(tr("en", "low sharpness ({s})", &[("s", &12)]), "low sharpness (12)");
         assert_eq!(num("en", 1234567u64), "1,234,567");
+        assert_eq!(num("fr", -1234i64), "-1\u{202f}234");
+        assert_eq!(bytes("fr", 1_234_000_000), "1,2 Go");
+        assert_eq!(bytes("en", 999), "999 B");
     }
 }

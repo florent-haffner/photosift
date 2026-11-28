@@ -234,3 +234,14 @@ pub fn install(ctx: &egui::Context) {
         });
     }
 }
+
+/// The colour of a job's status chip.
+pub fn status_color(p: &Palette, status: &str) -> Color32 {
+    match status {
+        "review" => decision_color(p, "review"),
+        "done" => p.keep,
+        "error" => p.delete,
+        "cancelled" | "interrupted" => p.faint,
+        _ => p.accent,
+    }
+}

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use photosift_core::{VERSION, config::JobSettings, jobs::JobManager, pipeline, prefilter, vision};
+use photosift_core::{VERSION, config::JobSettings, jobs::JobManager, pipeline, prefilter, tools, vision};
 use serde_json::json;
 
 #[derive(Parser)]
@@ -40,7 +40,7 @@ enum Command {
 }
 
 fn manager() -> Result<Arc<JobManager>> {
-    let runner: vision::SharedRunner = Arc::new(vision::Cli);
+    let runner: vision::SharedRunner = Arc::new(vision::Claude);
     JobManager::new(None, runner)
 }
 
@@ -68,9 +68,9 @@ fn main() -> Result<()> {
         Command::Status => {
             let status = json!({
                 "version": VERSION,
-                "claude": vision::auth_status(),
+                "claude": vision::status(),
                 "prefilter": prefilter::status(),
-                "tools": pipeline::system_tools(),
+                "tools": tools::summary(),
             });
             println!("{}", serde_json::to_string_pretty(&status)?);
         }

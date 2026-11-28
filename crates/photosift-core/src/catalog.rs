@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS items (
     thumb TEXT, analysed INTEGER DEFAULT 0, error TEXT,
     applied TEXT, applied_rel TEXT,
     companion_of INTEGER,
-    verdict_source TEXT, local_category TEXT, local_conf REAL
+    verdict_source TEXT, local_category TEXT, local_conf REAL,
+    xmp_rating INTEGER, xmp_label TEXT, xmp_edited INTEGER, xmp_tool TEXT
 );
 CREATE INDEX IF NOT EXISTS items_period ON items(period);
 CREATE INDEX IF NOT EXISTS items_companion ON items(companion_of);
@@ -75,9 +76,32 @@ const COLUMNS: &[&str] = &[
     "verdict_source",
     "local_category",
     "local_conf",
+    "xmp_rating",
+    "xmp_label",
+    "xmp_edited",
+    "xmp_tool",
 ];
 
 pub(crate) const DECISION_SQL: &str = "COALESCE(user_decision, auto_decision, 'review')";
+
+/// Catalogs written by an earlier version lack the newer columns: add them, empty (a resumed job keeps working).
+fn add_missing_columns(db: &Connection) -> Result<()> {
+    let have: Vec<String> = db
+        .prepare("SELECT name FROM pragma_table_info('items')")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let types = SCHEMA.split_once("CREATE TABLE IF NOT EXISTS items (").map(|(_, s)| s).unwrap_or("");
+    for col in COLUMNS.iter().filter(|c| !have.iter().any(|h| h == *c)) {
+        // the column's declared type, read back from SCHEMA
+        let ty = types
+            .split([',', '\n'])
+            .map(str::trim)
+            .find_map(|d| d.strip_prefix(col).filter(|r| r.starts_with(' ')).map(str::trim))
+            .unwrap_or("TEXT");
+        db.execute_batch(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"))?;
+    }
+    Ok(())
+}
 
 pub struct Catalog {
     db: Mutex<Connection>,
@@ -102,6 +126,7 @@ impl Catalog {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
         db.execute_batch(SCHEMA)?;
+        add_missing_columns(&db)?;
         Ok(Self { db: Mutex::new(db) })
     }
 

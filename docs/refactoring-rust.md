@@ -23,9 +23,9 @@ native egui.
 |---|---|---|
 | `server.py` (FastAPI, uvicorn) et `web/` | `app/` (egui) et `review.rs` | Plus de serveur ni de page web : l'interface native appelle directement le moteur. Une première version Tauri (page web dans une fenêtre) a été remplacée par egui, pour une app 100 % Rust |
 | `graph.py` + `jobs.py` (LangGraph, checkpoint SQLite) | `jobs.rs` | Étapes terminées notées dans `job.json` ; la reprise repose sur le catalogue, comme avant |
-| `vision.py` (Agent SDK) | `vision.rs` | `claude -p --input-format stream-json --output-format stream-json --json-schema …`, sans outils, sans réglages, sans MCP |
-| `prefilter.py` (PyTorch, open_clip) | `prefilter.rs` (ort, ONNX Runtime 1.31) | Encodeur d'images `Xenova/siglip-base-patch16-224` ; embeddings de texte précalculés (`models/siglip_classes.json`) ; tête logistique avec ndarray |
-| `media.py` (Pillow, pillow-heif) | `media.rs` | `jpeg-decoder` avec réduction DCT, `fast_image_resize`, `kamadak-exif` ; HEIC par ImageIO (macOS), `heif-convert` (Linux) ou ffmpeg |
+| `vision.py` (Agent SDK) | `vision/cli.rs` (et `vision/api.rs` pour une clé API) | `claude -p --input-format stream-json --output-format stream-json --json-schema …`, sans outils, sans réglages, sans MCP |
+| `prefilter.py` (PyTorch, open_clip) | `prefilter/` (ort, ONNX Runtime 1.31) | Encodeur d'images `Xenova/siglip-base-patch16-224` ; embeddings de texte précalculés (`models/siglip_classes.json`) ; tête logistique avec ndarray |
+| `media.py` (Pillow, pillow-heif) | `media/` | `jpeg-decoder` avec réduction DCT, `fast_image_resize`, `kamadak-exif` ; HEIC par ImageIO (macOS), `heif-convert` (Linux) ou ffmpeg |
 | `raw.py` (rawpy / LibRaw) | `raw.rs` | Plus de LibRaw : le plus grand JPEG intégré, ImageIO en secours sur Mac |
 | `catalog.py`, `library.py` | `catalog.rs`, `library.rs` (rusqlite) | Mêmes schémas SQLite |
 | `backup.py` (zipfile, py7zr) | `backup.rs` (zip, sevenz-rust2) | Archives relues et vérifiées |
@@ -103,6 +103,31 @@ Ce qui est en place :
 - Si aucun GPU ne répond (pas de pilote Vulkan, machine virtuelle), la session retombe sur le CPU.
   `PHOTOSIFT_GPU=off` force le CPU.
 - CUDA et DirectML restent disponibles à la compilation (`FEATURES=cuda`, `FEATURES=directml`).
+
+## Découpage par responsabilité
+
+Une fois l'interface en egui, les plus gros fichiers ont été coupés pour qu'un fichier ait un seul rôle. Les noms
+publics n'ont pas changé (`pipeline::run_vision`, `prefilter::embedder`, `media::read_image`…) : chaque dossier
+réexporte ses sous-modules.
+
+| Avant | Après |
+|---|---|
+| `pipeline.rs` (1 250 lignes) | `pipeline/` : `mod.rs` (contexte d'un tri, aides communes) et un fichier par étape : `inventory`, `explore`, `analyse`, `duplicates`, `presort`, `claude`, `organise`, `apply` (100 à 240 lignes) |
+| `prefilter.rs` (550) | `prefilter/` : `model` (fichier et téléchargement), `embedder` (ONNX Runtime, GPU), `head` (zero-shot, tête apprise, calibration), `ollama` |
+| `media.rs` (490) | `media/` : `dates`, `metadata`, `images` (dont HEIC), `video` |
+| `sources.rs` (360) | `sources.rs` (fichiers d'une photothèque) et `places.rs` (ce que propose le sélecteur de dossier) |
+| `app/src/review.rs` (710) | `review/` : `mod.rs` (état, barre du bas), `periods`, `gallery`, `viewer`, `apply` |
+| `app/src/wizard.rs` (430) | `wizard/` : `mod.rs` (navigation, lancement) et une étape par fichier : `source`, `backup`, `analysis` |
+
+Doublons retirés :
+
+- Nombres et tailles : `core::i18n::num`, `bytes` et `decimal` servent au moteur et à l'interface. `pipeline::gb`
+  et les copies de `app/src/format.rs` ont disparu ; les messages du tri affichent « 1,2 Go » au lieu de « 1,23 Go ».
+- Les étapes de la frise (`app/src/job.rs`) viennent de `pipeline::STEPS` au lieu d'une seconde liste.
+- Le nom des vignettes (`{id}.jpg`, `{id}_l.jpg`) est donné par `pipeline::thumb_file`, utilisé par l'analyse, le
+  pré-tri et l'interface.
+- `pipeline::system_tools` devient `tools::summary` ; `status_color` passe de `home.rs` à `theme.rs`, où `job.rs`
+  le trouve aussi.
 
 ## Vérifications faites
 

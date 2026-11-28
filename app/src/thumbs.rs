@@ -34,10 +34,7 @@ impl Default for Thumbs {
     }
 }
 
-/// The thumbnail file of an item: 360 px, or 1280 px when `large`.
-pub fn file(job_root: &Path, item: i64, large: bool) -> PathBuf {
-    job_root.join("thumbs").join(if large { format!("{item}_l.jpg") } else { format!("{item}.jpg") })
-}
+pub use photosift_core::pipeline::thumb_file as file;
 
 fn decode(path: &Path) -> Option<ColorImage> {
     let data = std::fs::read(path).ok()?;

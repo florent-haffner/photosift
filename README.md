@@ -2,7 +2,7 @@
 
 Rangez des années de photos en quelques minutes. PhotoSift **sauvegarde** une photothèque, **la trie par date** et met
 de côté les captures d'écran, les photos d'écran, les photos floues ou ratées et les doublons. Un **modèle d'images
-local** (sur le GPU) tranche les cas évidents, et **Claude** (avec votre abonnement claude.ai, sans clé API) regarde
+local** (sur le GPU) tranche les cas évidents, et **Claude** (avec votre abonnement Claude ou votre clé API, au choix) regarde
 le reste. Vous validez tout, mois par mois, avant que quoi que ce soit ne bouge, et vous pouvez tout annuler.
 
 L'objectif : une **console d'entretien pour une grosse photothèque** (un NAS avec des années de photos de famille,
@@ -33,8 +33,13 @@ Exécuter quand même ».
 
 Ensuite :
 
-1. **Claude** : installez [Claude Code](https://code.claude.com), lancez `claude` dans un terminal et connectez-vous
-   avec votre compte claude.ai (une seule fois). PhotoSift utilise ce CLI ; sans lui, il trie avec l'analyse locale.
+1. **Claude** : dans les **Réglages** (roue dentée en haut à droite), choisissez comment PhotoSift y accède :
+   - **Abonnement Claude** : installez [Claude Code](https://code.claude.com), lancez `claude` dans un terminal et
+     connectez-vous avec votre compte Claude (une seule fois). Le tri est compris dans l'usage de votre forfait.
+   - **Clé API Anthropic** : collez une clé créée dans la [Console](https://console.anthropic.com/settings/keys).
+     Facturée à l'usage, hors abonnement, sans Claude Code. Modèle par défaut : `claude-opus-5-5`.
+
+   Tant que rien n'est choisi, PhotoSift trie avec l'analyse locale seule.
 2. **Modèle local** (facultatif, recommandé) : à la première analyse, PhotoSift propose de télécharger SigLIP
    (186 Mo, une fois).
 3. **ffmpeg** (facultatif) pour les vidéos ; sous Linux, `libheif-examples` pour les photos HEIC d'iPhone.
@@ -46,6 +51,7 @@ Ensuite :
 | ![Accueil](docs/screenshots/home-dark.jpg) | ![Analyse en cours](docs/screenshots/progress-dark.jpg) |
 | ![Visionneuse : avis de Claude et analyse locale](docs/screenshots/viewer-dark.jpg) | ![Revue, thème clair](docs/screenshots/review-light.jpg) |
 | ![Assistant : pré-tri local et Claude](docs/screenshots/wizard-light.jpg) | ![Accueil, thème clair](docs/screenshots/home-light.jpg) |
+| ![Réglages : accès à Claude, mises à jour](docs/screenshots/settings-light.jpg) | |
 
 Elles sont faites sur la photothèque de test (`make samples` : images sous licence libre d'Openverse, RAW de
 raw.pixls.us), après un vrai tri
@@ -106,6 +112,24 @@ l'architecture dans [docs/architecture.md](docs/architecture.md), le passage de 
 - **Paires RAW + JPEG** (`IMG_0001.CR3` à côté de `IMG_0001.JPG`) : une seule photo. Jamais traitées comme doublons,
   envoyées une seule fois à Claude, gardées ou écartées ensemble.
 
+## Lightroom et autres logiciels photo
+
+Ce que vous avez déjà décidé dans votre logiciel photo passe avant tout le reste. PhotoSift lit le XMP de chaque
+photo : le fichier `.xmp` à côté d'un RAW (Lightroom avec « Enregistrer automatiquement les modifications dans XMP »,
+Camera Raw, Bridge, Capture One, darktable), ou le XMP intégré à un JPEG, un DNG ou un HEIC.
+
+- **Notée** (une étoile ou plus) ou **retouchée** (exposition, tons, couleur, recadrage, retouches locales) : gardée.
+- **Rejetée** (note −1, écrite par Bridge et Lightroom cloud) : proposée à la suppression.
+- Ces photos ne sont pas envoyées à Claude ; la revue indique pourquoi (« notée 4 ★ dans Lightroom »), et la
+  visionneuse montre la note, les retouches et le libellé de couleur.
+- Dans une paire RAW + JPEG, le XMP du RAW décide pour les deux.
+- Le `.xmp` suit sa photo : corbeille, rangement par date, suppression, annulation et sauvegarde ciblée.
+
+Limites :
+- Les drapeaux « choisie / rejetée » de Lightroom Classic restent dans son catalogue et ne sont pas écrits dans le
+  XMP : seuls les notes, libellés et réglages le sont.
+- L'aperçu reste le rendu de l'appareil : les réglages de développement ne sont pas appliqués.
+
 ## Entretien d'une grosse photothèque
 
 - **Mémoire par photothèque** : analyses, verdicts de Claude et embeddings sont conservés. Un nouveau tri ne relit et
@@ -120,9 +144,15 @@ l'architecture dans [docs/architecture.md](docs/architecture.md), le passage de 
 
 - Tout tourne sur votre machine, dans un seul processus : l'interface appelle directement le moteur, aucun port
   réseau n'est ouvert.
-- Claude reçoit uniquement des vignettes de 640 px et le nom des fichiers, jamais les originaux. Le CLI est lancé sans
-  vos réglages, sans `CLAUDE.md`, sans outils ni serveurs MCP. `ANTHROPIC_API_KEY` est retirée de son environnement :
-  c'est toujours l'abonnement qui est utilisé.
+- Claude reçoit uniquement des vignettes de 640 px et le nom des fichiers, jamais les originaux. Avec l'abonnement,
+  le CLI est lancé sans vos réglages, sans `CLAUDE.md`, sans outils ni serveurs MCP, et sans `ANTHROPIC_API_KEY` :
+  c'est toujours l'abonnement qui paie. Avec une clé API, PhotoSift appelle directement `api.anthropic.com`.
+- La clé API est enregistrée dans le fichier `api-key` du dossier de données, lisible par vous seul (droits 600 sous
+  macOS et Linux), jamais dans une photothèque ni un journal ; les réglages n'en montrent que la fin (`sk-ant-…a1b2`).
+- Mises à jour : au lancement (désactivable dans les Réglages, ou avec `PHOTOSIFT_NO_UPDATE_CHECK=1`), une requête
+  anonyme demande à GitHub la dernière version. Rien n'est installé sans clic : l'installateur est téléchargé depuis la
+  release GitHub, refusé si son SHA-256 ne correspond pas, puis remplace l'app au même endroit (`.app` sur macOS,
+  AppImage sous Linux, installateur sous Windows). Une installation `.deb` se met à jour à la main.
 - Les données de travail (catalogues, vignettes, mémoire, modèle) sont hors de la photothèque :
   - macOS : `~/Library/Application Support/PhotoSift`
   - Linux : `~/.local/share/photosift`
@@ -165,14 +195,18 @@ make run
 ```
 crates/photosift-core/src/
   jobs.rs        tris en arrière-plan, étapes, reprise après arrêt
-  pipeline.rs    backup → explore → analyse → duplicates → prefilter → vision → organise → review ⏸ → apply
+  pipeline/      un fichier par étape : inventory, explore, analyse, duplicates, presort, claude, organise, apply
   review.rs      ce que la revue lit et change : éléments, périodes, décisions
   catalog.rs     catalogue SQLite par tri ; library.rs : mémoire par photothèque
-  vision.rs      Claude via le CLI : lots d'images, sortie JSON imposée
-  prefilter.rs   SigLIP (ONNX Runtime, WebGPU), tête apprise sur les verdicts de Claude, VLM Ollama
-  media.rs       décodage réduit, EXIF, HEIC, vignettes, vidéo (ffmpeg) ; raw.rs : RAW
+  vision/        Claude par lots, sortie JSON imposée : cli.rs (abonnement), api.rs (clé API), access.rs (le choix, la clé)
+  update/        nouvelle version sur GitHub ; install.rs : téléchargement vérifié (SHA-256) et remplacement
+  prefilter/     SigLIP : modèle et téléchargement, embeddings (ONNX Runtime, WebGPU), tête apprise ; Ollama
+  media/         dates, métadonnées, images (HEIC, réduction, JPEG), vidéo (ffmpeg) ; raw.rs : RAW
+  sources.rs     accès aux fichiers d'une photothèque ; places.rs : ce que propose le sélecteur de dossier
+  xmp.rs         notes, rejets, libellés et retouches lus dans le XMP (Lightroom, Capture One, darktable)
   heuristics.rs  captures, netteté, images uniformes, dHash ; backup.rs : zip / 7z vérifiés
-app/src/         l'application egui : home, wizard, job (progression), review (grille, visionneuse), thèmes
+app/src/         l'application egui : home, wizard/ (une étape par fichier), job, review/ (périodes, grille,
+                 visionneuse, application), settings (Claude, mises à jour, à propos), thèmes
 crates/photosift-cli   photosift status|model|scan|calibrate
 ```
 

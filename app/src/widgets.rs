@@ -65,6 +65,9 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, tooltip: &str) -> Response {
     }
     let color = if resp.hovered() { p.text } else { p.muted };
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, font(17.0, Weight::Regular), color);
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, if tooltip.is_empty() { glyph } else { tooltip })
+    });
     if tooltip.is_empty() { resp } else { resp.on_hover_text(tooltip) }
 }
 

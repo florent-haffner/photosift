@@ -1,4 +1,5 @@
-//! What the app remembers between launches: theme, language, the last cleanup's settings.
+//! What the app remembers between launches: theme, language, update checks, the last cleanup's settings.
+//! How Claude is reached is kept by the core (`vision::Mode`): the command line reads it too.
 
 use photosift_core::config::{JobSettings, data_dir};
 use serde::{Deserialize, Serialize};
@@ -10,13 +11,15 @@ pub struct Prefs {
     pub theme: String,
     /// fr | en
     pub lang: String,
+    /// Ask GitHub for a newer release at launch.
+    pub check_updates: bool,
     pub last: Option<JobSettings>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         let french = std::env::var("LANG").map(|l| l.starts_with("fr")).unwrap_or(true);
-        Self { theme: "system".into(), lang: if french { "fr" } else { "en" }.into(), last: None }
+        Self { theme: "system".into(), lang: if french { "fr" } else { "en" }.into(), check_updates: true, last: None }
     }
 }
 

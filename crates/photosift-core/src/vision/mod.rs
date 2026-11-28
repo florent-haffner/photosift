@@ -1,17 +1,23 @@
-//! Claude looks at the photos, through the Claude Code CLI signed in with the user's Claude subscription.
+//! Claude looks at the photos, the way the user chose in the settings ([`access`]): through the Claude Code CLI
+//! signed in with their Claude subscription ([`Cli`]), or straight through the Anthropic API with their own key
+//! ([`Api`]). [`Claude`] reads that choice at each batch, so changing it in the settings applies at once.
 //!
-//! Each batch is one `claude -p` process speaking stream-json: a single user message holding the images (base64
-//! JPEG, 640 px) and a one-line hint each, and a JSON schema for the answer. No tools, no settings, no MCP, no
-//! session saved; `ANTHROPIC_API_KEY` is removed so the subscription is always what pays.
+//! Both send the same request: one user message holding the images (base64 JPEG, 640 px) and a one-line hint each,
+//! the same system prompt, and a JSON schema the answer must follow.
 
-use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
-use std::process::Stdio;
+mod access;
+mod api;
+mod cli;
+
+pub use access::*;
+pub use api::*;
+pub use cli::*;
+
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, bail};
 use base64::Engine;
 use image::RgbImage;
 use serde::Serialize;
@@ -19,7 +25,6 @@ use serde_json::{Value, json};
 
 use crate::config::CATEGORIES;
 use crate::media;
-use crate::tools;
 
 fn vision_categories() -> Vec<&'static str> {
     CATEGORIES.iter().copied().filter(|c| !matches!(*c, "video" | "live_motion" | "junk")).collect()
@@ -91,52 +96,51 @@ pub struct Verdict {
     pub caption: String,
 }
 
-fn cli_path() -> Option<PathBuf> {
-    tools::find("claude")
-}
-
-/// Whether the Claude CLI is signed in, and how. Never fails.
-pub fn auth_status() -> Value {
-    let Some(cli) = cli_path() else {
-        return json!({"ok": false, "reason": "Claude Code CLI not found", "cli": null});
-    };
-    let out = tools::command(&cli).args(["auth", "status"]).env_remove("ANTHROPIC_API_KEY").output();
-    let data: Value = match out {
-        Ok(o) => serde_json::from_slice(&o.stdout).unwrap_or_default(),
-        Err(e) => return json!({"ok": false, "reason": format!("Could not read Claude status: {e}")}),
-    };
-    let ok = data["loggedIn"].as_bool().unwrap_or(false);
-    json!({
-        "ok": ok,
-        "method": data["authMethod"],
-        "subscription": data["authMethod"] == "claude.ai",
-        "plan": data["subscriptionType"],
-        "account": data["email"],
-        "expires": data["loginExpiresAt"],
-        "cli": cli.to_string_lossy(),
-        "reason": if ok { "" } else { "Not signed in. Run `claude` in a terminal and sign in." },
-    })
-}
-
-/// Who answers a batch: the real CLI, or a stand-in in tests.
+/// Who answers a batch: the CLI, the API, or a stand-in in tests.
 pub trait Runner: Send + Sync {
+    /// The verdicts of a batch and what it cost, in US dollars.
     fn classify(&self, batch: &[VisionItem], ask: &Ask) -> Result<(Vec<Verdict>, f64)>;
 
     /// Whether it can answer now, and how (`ok`, `reason`, `subscription`, `method`).
+    fn status(&self) -> Value;
+}
+
+/// Claude the way the settings say: the subscription, the API key, or nobody until the user has chosen.
+pub struct Claude;
+
+impl Runner for Claude {
+    fn classify(&self, batch: &[VisionItem], ask: &Ask) -> Result<(Vec<Verdict>, f64)> {
+        match Mode::load() {
+            Mode::Subscription => Cli.classify(batch, ask),
+            Mode::Api => Api::from_key_file()?.classify(batch, ask),
+            Mode::Unset => bail!(NOT_CHOSEN),
+        }
+    }
+
     fn status(&self) -> Value {
-        auth_status()
+        status()
     }
 }
 
-/// What a cleanup asks for: the language of the explanations and the model (empty = the subscription's default).
+/// How Claude is reached right now, and whether it answers. Never fails.
+pub fn status() -> Value {
+    match Mode::load() {
+        Mode::Subscription => auth_status(),
+        Mode::Api => match Api::from_key_file() {
+            Ok(api) => api.status(),
+            Err(e) => json!({"ok": false, "method": "api", "subscription": false, "reason": e.to_string()}),
+        },
+        Mode::Unset => json!({"ok": false, "method": null, "subscription": false, "reason": NOT_CHOSEN}),
+    }
+}
+
+/// What a cleanup asks for: the language of the explanations and the model (empty = the subscription's default,
+/// or [`DEFAULT_MODEL`] through the API).
 #[derive(Clone, Debug, Default)]
 pub struct Ask {
     pub lang: String,
     pub model: String,
 }
-
-/// The `claude` command line, signed in with the user's subscription.
-pub struct Cli;
 
 /// An image as Claude and the local vision model receive it: JPEG, 640 px at most, base64.
 pub fn encode(img: &RgbImage) -> Result<String> {
@@ -144,31 +148,19 @@ pub fn encode(img: &RgbImage) -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(media::jpeg_bytes(&small, 80)?))
 }
 
-/// Parse the stream-json lines the CLI prints and return the structured answer and its cost.
-fn parse_result(stdout: &str) -> Result<(Value, f64)> {
-    let mut last_error = String::new();
-    for line in stdout.lines().rev() {
-        let Ok(msg) = serde_json::from_str::<Value>(line) else { continue };
-        if msg["type"] != "result" {
-            continue;
-        }
-        let cost = msg["total_cost_usd"].as_f64().unwrap_or(0.0);
-        let mut data = msg["structured_output"].clone();
-        if data.is_null()
-            && let Some(text) = msg["result"].as_str()
-        {
-            data = serde_json::from_str(text).unwrap_or(Value::Null);
-        }
-        if !data.is_null() {
-            return Ok((data, cost));
-        }
-        last_error = msg["result"].as_str().or(msg["subtype"].as_str()).unwrap_or("error").to_string();
-        break;
+fn system(ask: &Ask) -> String {
+    SYSTEM.replace("{lang}", lang_name(&ask.lang))
+}
+
+/// The user message of a batch: each image after its id and hint, then the request.
+fn content(batch: &[VisionItem]) -> Result<Vec<Value>> {
+    let mut content = vec![];
+    for item in batch {
+        content.push(json!({"type": "text", "text": format!("id={} — {}", item.id, item.hint)}));
+        content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": encode(&item.image)?}}));
     }
-    if last_error.is_empty() {
-        last_error = "no result from Claude".into();
-    }
-    bail!(last_error)
+    content.push(json!({"type": "text", "text": format!("Classify these {} images.", batch.len())}));
+    Ok(content)
 }
 
 fn verdicts_from(data: &Value, batch: &[VisionItem]) -> Vec<Verdict> {
@@ -190,56 +182,6 @@ fn verdicts_from(data: &Value, batch: &[VisionItem]) -> Vec<Verdict> {
             })
         })
         .collect()
-}
-
-impl Runner for Cli {
-    fn classify(&self, batch: &[VisionItem], ask: &Ask) -> Result<(Vec<Verdict>, f64)> {
-        let cli = cli_path().ok_or_else(|| anyhow!("Claude Code CLI not found"))?;
-        let mut content = vec![];
-        for item in batch {
-            content.push(json!({"type": "text", "text": format!("id={} — {}", item.id, item.hint)}));
-            content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": encode(&item.image)?}}));
-        }
-        content.push(json!({"type": "text", "text": format!("Classify these {} images.", batch.len())}));
-        let message =
-            json!({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": null});
-        let system = SYSTEM.replace("{lang}", lang_name(&ask.lang));
-        let mut cmd = tools::command(&cli);
-        cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
-            .args(["--setting-sources", "", "--tools", "", "--strict-mcp-config", "--no-session-persistence"])
-            .args(["--max-turns", "3", "--system-prompt", &system, "--json-schema", &schema().to_string()]);
-        if !ask.model.is_empty() {
-            cmd.args(["--model", &ask.model]);
-        }
-        let mut child = cmd
-            .env_remove("ANTHROPIC_API_KEY")
-            .current_dir(std::env::temp_dir())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        {
-            let mut stdin = child.stdin.take().ok_or_else(|| anyhow!("no stdin"))?;
-            writeln!(stdin, "{message}")?;
-        }
-        let stdout = child.stdout.take().ok_or_else(|| anyhow!("no stdout"))?;
-        let mut text = String::new();
-        for line in BufReader::new(stdout).lines() {
-            let line = line?;
-            let done = line.contains("\"type\":\"result\"");
-            text.push_str(&line);
-            text.push('\n');
-            if done {
-                break;
-            }
-        }
-        let output = child.wait_with_output()?;
-        let (data, cost) = parse_result(&text).map_err(|e| {
-            let err = String::from_utf8_lossy(&output.stderr);
-            if err.trim().is_empty() { e } else { anyhow!("{e}: {}", err.trim().chars().take(300).collect::<String>()) }
-        })?;
-        Ok((verdicts_from(&data, batch), cost))
-    }
 }
 
 /// Called as each batch finishes, with its verdicts or the error.
@@ -299,28 +241,5 @@ pub fn run(
     (calls.into_inner(), total)
 }
 
-/// Shared handle so tests can swap the CLI for a stand-in.
+/// Shared handle so tests can swap Claude for a stand-in.
 pub type SharedRunner = Arc<dyn Runner>;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_the_cli_stream() {
-        let out = r#"{"type":"system","subtype":"init"}
-{"type":"assistant","message":{}}
-{"type":"result","subtype":"success","is_error":false,"structured_output":{"items":[{"id":1,"category":"photo","confidence":1.5,"reason":"r","caption":"c"},{"id":9,"category":"photo","confidence":1,"reason":"","caption":""},{"id":2,"category":"nope","confidence":1,"reason":"","caption":""}]},"total_cost_usd":0.01}"#;
-        let (data, cost) = parse_result(out).unwrap();
-        assert_eq!(cost, 0.01);
-        let batch = vec![
-            VisionItem { id: 1, image: RgbImage::new(1, 1), hint: String::new() },
-            VisionItem { id: 2, image: RgbImage::new(1, 1), hint: String::new() },
-        ];
-        let v = verdicts_from(&data, &batch);
-        assert_eq!(v.len(), 1);
-        assert_eq!(v[0].confidence, 1.0);
-        let err = parse_result(r#"{"type":"result","subtype":"error_max_turns","result":"Please run /login"}"#);
-        assert!(err.unwrap_err().to_string().contains("login"));
-    }
-}

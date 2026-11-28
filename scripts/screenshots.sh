@@ -8,8 +8,10 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d -t photosift-shots)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/home" docs/screenshots
-models="$HOME/Library/Application Support/PhotoSift/models"
-[ -d "$models" ] && ln -s "$models" "$tmp/home/models"
+data="$HOME/Library/Application Support/PhotoSift"
+[ -d "$data/models" ] && ln -s "$data/models" "$tmp/home/models"
+# how Claude is reached (settings): the subscription or the API key
+for f in claude.json api-key; do if [ -f "$data/$f" ]; then ln -s "$data/$f" "$tmp/home/$f"; fi; done
 cp -R samples "$tmp/Photos de famille"
 rm -f "$tmp/Photos de famille/manifest.json"
 export PHOTOSIFT_HOME="$tmp/home"
@@ -30,4 +32,11 @@ shot viewer-dark --theme dark --open-job "$job" --viewer
 shot wizard-light --theme light --wizard 2
 cp -R samples "$tmp/Autre"
 shot progress-dark --theme dark --start "$tmp/Autre"
+# the settings with a stand-in Claude Code and an example account (never the real one)
+mkdir -p "$tmp/fake"
+printf '#!/bin/sh\necho %s\n' "'{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"subscriptionType\":\"max\",\"email\":\"vous@exemple.fr\"}'" >"$tmp/fake/claude"
+chmod +x "$tmp/fake/claude"
+rm -f "$tmp/home/claude.json"
+echo '{"mode": "subscription"}' >"$tmp/home/claude.json"
+PHOTOSIFT_CLAUDE="$tmp/fake/claude" shot settings-light --theme light --settings
 echo "Screenshots in docs/screenshots"

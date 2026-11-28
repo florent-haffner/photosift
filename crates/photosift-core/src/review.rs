@@ -39,6 +39,11 @@ pub struct Item {
     pub dup_best_id: Option<i64>,
     pub has_raw: bool,
     pub has_live: bool,
+    /// From the photo's XMP: star rating (−1 = rejected), colour label, edited, and by which editor.
+    pub xmp_rating: Option<i64>,
+    pub xmp_label: Option<String>,
+    pub xmp_edited: bool,
+    pub xmp_tool: Option<String>,
 }
 
 impl Item {
@@ -69,6 +74,10 @@ impl Item {
             verdict_source: opt("verdict_source"),
             has_thumb: r.opt_s("thumb").is_some(),
             error: opt("error"),
+            xmp_rating: r.opt_i("xmp_rating"),
+            xmp_label: opt("xmp_label"),
+            xmp_edited: r.opt_i("xmp_edited") == Some(1),
+            xmp_tool: opt("xmp_tool"),
             ..Default::default()
         }
     }

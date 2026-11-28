@@ -101,6 +101,63 @@ fn full_cleanup_review_apply_undo() {
 }
 
 #[test]
+fn choices_made_in_the_photo_editor_come_first() {
+    let home = tempfile::tempdir().unwrap();
+    let library = home.path().join("Photos");
+    common::build_library(&library);
+    let xmp = |attrs: &str| format!(r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description {attrs}/></x:xmpmeta>"#);
+    // a Lightroom sidecar on the RAW of a pair, a darktable-style sidecar, a packet embedded in a JPEG
+    common::write(
+        &library,
+        "DCIM/100CANON/IMG_2000.xmp",
+        xmp(r#"xmp:CreatorTool="Adobe Photoshop Lightroom Classic 13.0" xmp:Rating="4""#).as_bytes(),
+    );
+    common::write(&library, "DCIM/100APPLE/IMG_1000.JPG.xmp", xmp(r#"xmp:Rating="-1""#).as_bytes());
+    let packet = xmp(r#"xmp:CreatorTool="Adobe Photoshop Lightroom Classic 13.0" crs:HasCrop="True""#);
+    let mut app1 = b"http://ns.adobe.com/xap/1.0/\x00".to_vec();
+    app1.extend_from_slice(packet.as_bytes());
+    let path = library.join("DCIM/100APPLE/IMG_1500.JPG");
+    let jpeg = std::fs::read(&path).unwrap();
+    let mut edited = jpeg[..2].to_vec();
+    edited.extend_from_slice(&[0xFF, 0xE1]);
+    edited.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    edited.extend_from_slice(&app1);
+    edited.extend_from_slice(&jpeg[2..]);
+    std::fs::write(&path, edited).unwrap();
+
+    let claude = common::fake();
+    let jobs = JobManager::new(Some(home.path()), claude.clone()).unwrap();
+    let job = jobs.create(settings(&library, home.path(), json!({"backup": "none"})), "en").unwrap();
+    jobs.wait(&job.id).unwrap();
+    let ctx = jobs.context(&job).unwrap();
+    let items = review::items(&ctx.catalog, &Filter::default(), 5000, 0).unwrap();
+    let by_rel: HashMap<String, review::Item> = items.into_iter().map(|i| (i.rel.clone(), i)).collect();
+    let sent = claude.sent.lock().unwrap().clone();
+
+    let pair = &by_rel["DCIM/100CANON/IMG_2000.JPG"];
+    assert_eq!(pair.decision, "keep");
+    assert_eq!(pair.heur_reason, "rated 4 ★ in Lightroom", "the RAW's rating decides for its JPEG");
+    assert_eq!(by_rel["DCIM/100CANON/IMG_2000.CR2"].xmp_rating, Some(4));
+    let rejected = &by_rel["DCIM/100APPLE/IMG_1000.JPG"];
+    assert_eq!((rejected.decision.as_str(), rejected.xmp_rating), ("delete", Some(-1)));
+    let cropped = &by_rel["DCIM/100APPLE/IMG_1500.JPG"];
+    assert_eq!(cropped.decision, "keep", "an edited photo is kept even if it looks accidental");
+    assert!(cropped.xmp_edited);
+    for item in [pair, rejected, cropped] {
+        assert!(!sent.contains(&item.id), "{} was already decided: not sent to Claude", item.rel);
+    }
+
+    // the sidecar goes to the trash with its photo, and comes back with it
+    jobs.apply(&job.id, &json!({"mode": "trash"})).unwrap();
+    jobs.wait(&job.id).unwrap();
+    assert!(library.join("_PhotoSift_Trash/DCIM/100APPLE/IMG_1000.JPG.xmp").exists());
+    assert!(!library.join("DCIM/100APPLE/IMG_1000.JPG.xmp").exists());
+    assert!(library.join("DCIM/100CANON/IMG_2000.xmp").exists(), "a kept photo's sidecar stays");
+    jobs.undo(&job.id).unwrap();
+    assert!(library.join("DCIM/100APPLE/IMG_1000.JPG.xmp").exists());
+}
+
+#[test]
 fn stopped_job_resumes_where_it_was() {
     let home = tempfile::tempdir().unwrap();
     let library = home.path().join("Photos");

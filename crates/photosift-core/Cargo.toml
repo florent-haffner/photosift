@@ -39,6 +39,7 @@ regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 sevenz-rust2 = { version = "0.13", default-features = false, features = ["compress", "util"] }
 sha1 = "0.10"
+sha2 = "0.10"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }

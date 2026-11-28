@@ -9,15 +9,18 @@ use serde_json::Value;
 use crate::app::{Screen, Shared};
 use crate::fonts::{Weight, text};
 use crate::format;
-use crate::home::status_color;
 use crate::i18n::{t, tf};
 use crate::review::Review;
 use crate::theme::palette;
+use crate::theme::status_color;
 use crate::widgets::{
     bar_row, caption, card, chip, danger_button, primary_button, progress_bar, secondary_button, stat,
 };
 
-const STEPS: &[&str] = &["backup", "explore", "analyse", "duplicates", "prefilter", "vision", "organise", "apply"];
+/// The steps shown on the timeline: the pipeline's, without the review pause.
+fn steps() -> impl Iterator<Item = &'static &'static str> {
+    photosift_core::pipeline::STEPS.iter().filter(|s| **s != "review")
+}
 
 pub struct JobView {
     pub id: String,
@@ -184,9 +187,10 @@ impl JobView {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             card(ui).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let w = (ui.available_width() - 7.0 * 8.0) / STEPS.len() as f32;
+                let n = steps().count() as f32;
+                let w = (ui.available_width() - (n - 1.0) * 8.0) / n;
                 ui.horizontal(|ui| {
-                    for st in STEPS {
+                    for st in steps() {
                         ui.vertical(|ui| {
                             ui.set_width(w);
                             let state = if finished.contains(st) {

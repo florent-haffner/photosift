@@ -7,19 +7,9 @@ use crate::app::{Screen, Shared};
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::t;
-use crate::theme::{decision_color, palette};
+use crate::theme::{palette, status_color};
 use crate::widgets::{caption, card, chip, primary_button};
 use crate::{job, wizard};
-
-pub fn status_color(p: &crate::theme::Palette, status: &str) -> Color32 {
-    match status {
-        "review" => decision_color(p, "review"),
-        "done" => p.keep,
-        "error" => p.delete,
-        "cancelled" | "interrupted" => p.faint,
-        _ => p.accent,
-    }
-}
 
 pub fn ui(app: &mut Shared, ui: &mut Ui) {
     let p = palette(ui.ctx());

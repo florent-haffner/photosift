@@ -57,6 +57,9 @@ jobs:
           tool: cargo-packager
       - name: Installers
         shell: bash
+        env:
+          # these builds look for newer releases and update themselves (crates/photosift-core/src/update)
+          PHOTOSIFT_CHANNEL: release
         run: scripts/package.sh ${{ matrix.features }}
       - name: Upload to the release
         shell: bash

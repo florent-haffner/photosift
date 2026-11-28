@@ -131,3 +131,8 @@ pub fn open(path: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+/// What the external tools allow on this machine (ffmpeg for videos, a HEIC decoder).
+pub fn summary() -> serde_json::Value {
+    serde_json::json!({"ffmpeg": ffmpeg_available(), "heif": crate::media::heif_supported()})
+}

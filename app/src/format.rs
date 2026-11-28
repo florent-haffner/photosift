@@ -1,30 +1,13 @@
 //! Numbers, sizes, dates and durations the way each language writes them.
 
-use crate::i18n::is_french;
+use crate::i18n::{is_french, lang};
 
 pub fn num(n: i64) -> String {
-    let digits = n.abs().to_string();
-    let sep = if is_french() { '\u{202f}' } else { ',' };
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(sep);
-        }
-        out.push(c);
-    }
-    if n < 0 { format!("-{out}") } else { out }
+    photosift_core::i18n::num(lang(), n)
 }
 
 pub fn bytes(b: i64) -> String {
-    let units = if is_french() { ["o", "Ko", "Mo", "Go", "To"] } else { ["B", "KB", "MB", "GB", "TB"] };
-    if b <= 0 {
-        return format!("0 {}", units[0]);
-    }
-    let i = ((b as f64).log(1000.0).floor() as usize).min(4);
-    let v = b as f64 / 1000f64.powi(i as i32);
-    let s = if i > 1 { format!("{v:.1}") } else { format!("{v:.0}") };
-    let s = if is_french() { s.replace('.', ",") } else { s };
-    format!("{s} {}", units[i])
+    photosift_core::i18n::bytes(lang(), b)
 }
 
 pub fn duration(s: f64) -> String {
@@ -33,8 +16,7 @@ pub fn duration(s: f64) -> String {
     } else if s < 3600.0 {
         format!("{} min", (s / 60.0).round())
     } else {
-        let h = format!("{:.1}", s / 3600.0);
-        format!("{} h", if is_french() { h.replace('.', ",") } else { h })
+        format!("{} h", photosift_core::i18n::decimal(lang(), s / 3600.0, 1))
     }
 }
 
