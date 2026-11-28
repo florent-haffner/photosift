@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import io
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -172,11 +173,14 @@ def explore(ctx: Ctx) -> dict:
         "folder_count": len(folders),
         "max_depth": depth,
         "patterns": patterns,
-        "raw_pairs": pairs,
+        "raw_pairs": pairs["raw"],
+        "live_photos": pairs["live"],
     }
     ctx.catalog.set_meta("structure", summary)
-    if pairs:
-        ctx.log(ctx.t("{n} RAW files are paired with their JPEG: they will be judged together", n=pairs))
+    if pairs["raw"]:
+        ctx.log(ctx.t("{n} RAW files are paired with their JPEG: they will be judged together", n=pairs["raw"]))
+    if pairs["live"]:
+        ctx.log(ctx.t("{n} Live Photos: their video follows the photo", n=pairs["live"]))
     ctx.log(
         ctx.t(
             "Library layout: {patterns}; {img} images, {vid} videos, {raw} RAW, {other} other files",
@@ -190,18 +194,27 @@ def explore(ctx: Ctx) -> dict:
     return summary
 
 
-def link_companions(catalog: Catalog) -> int:
-    """Pair RAW files with the JPEG/HEIC the camera wrote next to them (same folder, same name)."""
+def link_companions(catalog: Catalog) -> dict[str, int]:
+    """Pair the files a camera writes for one shot (same folder, same name) with their still image:
+
+    - RAW + JPEG/HEIC: one photo in two formats;
+    - HEIC/JPEG + MOV: an iPhone Live Photo, whose video half follows the still.
+    """
     groups: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
     for r in catalog.query("SELECT id, rel, kind FROM items"):
         groups[str(PurePosixPath(r["rel"]).with_suffix("")).lower()][r["kind"]].append(r["id"])
     updates = []
+    counts = {"raw": 0, "live": 0}
     for kinds in groups.values():
-        if kinds.get("raw") and kinds.get("image"):
-            primary = min(kinds["image"])
-            updates += [(rid, {"companion_of": primary}) for rid in kinds["raw"]]
+        if not kinds.get("image"):
+            continue
+        primary = min(kinds["image"])
+        updates += [(rid, {"companion_of": primary}) for rid in kinds.get("raw", [])]
+        updates += [(vid, {"companion_of": primary}) for vid in kinds.get("video", [])]
+        counts["raw"] += len(kinds.get("raw", []))
+        counts["live"] += len(kinds.get("video", []))
     catalog.update_many(updates)
-    return len(updates)
+    return counts
 
 
 def _layout_patterns(rels: list[str]) -> list[str]:
@@ -226,7 +239,10 @@ def _layout_patterns(rels: list[str]) -> list[str]:
 # --- 3. Analyse ---------------------------------------------------------------------------------------------
 
 
-def analyse_all(ctx: Ctx, workers: int = 6) -> dict:
+def analyse_all(ctx: Ctx, workers: int | None = None) -> dict:
+    # Decoding happens in C libraries that release the GIL: threads scale with the cores (measured: 18 threads
+    # reach the same throughput as 18 processes on an M5 Pro).
+    workers = workers or min(32, os.cpu_count() or 4)
     todo = ctx.catalog.query("SELECT id, rel, kind, size, mtime FROM items WHERE analysed=0 ORDER BY rel")
     total = ctx.catalog.scalar("SELECT COUNT(*) FROM items")
     done = total - len(todo)
@@ -283,12 +299,25 @@ def analyse_all(ctx: Ctx, workers: int = 6) -> dict:
     return {"analysed": total, "errors": errors}
 
 
+SHORT_VIDEO_S = 1.5
+
+
 def analyse_one(ctx: Ctx, row: dict) -> dict:
     rel, kind = row["rel"], row["kind"]
     name = PurePosixPath(rel).name
     sha = hashlib.sha1()
     fields: dict = {"analysed": 1}
     img: Image.Image | None = None
+    if not row["size"]:
+        return {
+            "analysed": 1,
+            "sha1": hashlib.sha1(b"").hexdigest(),
+            "taken_at": datetime.fromtimestamp(row["mtime"]).isoformat(),
+            "date_source": "mtime",
+            "heur_category": "junk",
+            "heur_conf": 0.99,
+            "heur_reason": ctx.t("empty file (0 bytes)"),
+        }
 
     if kind == "video":
         local = ctx.source.local_path(rel)
@@ -344,8 +373,16 @@ def analyse_one(ctx: Ctx, row: dict) -> dict:
         )
         category, conf, reason = sig.category, sig.confidence, sig.reason
         if kind == "video" and category != "screenshot":
-            # A frame of a video says little about blur; screen recordings are caught by their name.
-            category, conf, reason = "video", 0.6, ctx.t("video clip")
+            # A frame says little about a video's blur; screen recordings are caught by their name. What a frame
+            # and the duration do say is "started by mistake": proposed for review, never deleted outright.
+            duration = fields.get("duration") or 0
+            if category == "accidental":
+                category, conf, reason = "accidental", 0.55, ctx.t("video that opens on a black or covered frame")
+            elif 0 < duration < SHORT_VIDEO_S:
+                category, conf = "accidental", 0.55
+                reason = ctx.t("very short video ({s} s), often started by mistake", s=f"{duration:.1f}")
+            else:
+                category, conf, reason = "video", 0.6, ctx.t("video clip")
         thumbnail(img, 360).save(ctx.thumbs / f"{row['id']}.jpg", "JPEG", quality=82)
         thumbnail(img, 1280).save(ctx.thumbs / f"{row['id']}_l.jpg", "JPEG", quality=85)
         fields["thumb"] = f"{row['id']}.jpg"
@@ -382,7 +419,8 @@ def find_duplicates(ctx: Ctx, max_distance: int = 6, window_s: int = 900) -> dic
     rows = ctx.catalog.query(
         "SELECT id, rel, kind, sha1, dhash, taken_at, sharpness, width, height, size, heur_category, heur_conf "
         "FROM items "
-        "WHERE error IS NULL AND sha1 IS NOT NULL AND companion_of IS NULL ORDER BY taken_at"
+        "WHERE error IS NULL AND sha1 IS NOT NULL AND companion_of IS NULL "
+        "AND COALESCE(heur_category, '') != 'junk' ORDER BY taken_at"
     )
     parent = {r["id"]: r["id"] for r in rows}
 
@@ -421,7 +459,9 @@ def find_duplicates(ctx: Ctx, max_distance: int = 6, window_s: int = 900) -> dic
         for m in members:
             is_best = m["id"] == best["id"]
             fields = {"dup_group": gid, "best_in_group": int(is_best)}
-            already_bad = m["heur_category"] in ("blurry", "accidental", "screenshot") and (m["heur_conf"] or 0) >= 0.85
+            already_bad = (
+                m["heur_category"] in ("blurry", "accidental", "screenshot", "junk") and (m["heur_conf"] or 0) >= 0.85
+            )
             if not is_best and not already_bad:
                 same = m["sha1"] == best["sha1"]
                 fields.update(
@@ -466,7 +506,8 @@ def vision_candidates(ctx: Ctx) -> list[dict]:
         return []
     base = (
         "SELECT * FROM items WHERE error IS NULL AND thumb IS NOT NULL AND ai_category IS NULL "
-        "AND NOT (heur_category='duplicate' AND heur_conf>=0.99) AND companion_of IS NULL"
+        "AND NOT (heur_category='duplicate' AND heur_conf>=0.99) AND heur_category != 'junk' "
+        "AND companion_of IS NULL"
     )
     if mode == "uncertain":
         base += " AND (heur_conf < 0.9 AND NOT (heur_category='photo' AND heur_conf>=0.75))"
@@ -561,12 +602,17 @@ def run_vision(ctx: Ctx) -> dict:
     return {"sent": total, **usage}
 
 
+RECEIVED = re.compile(r"whatsapp|messenger|telegram|signal|received|re[çc]us?\b|\bsent\b", re.IGNORECASE)
+
+
 def _hint(r: dict) -> str:
     bits = [f"file {PurePosixPath(r['rel']).name}"]
     if r["kind"] == "video":
         bits.append(f"VIDEO key frame, {r['duration'] or 0:.0f}s")
     bits.append(f"{r['width']}×{r['height']}")
     bits.append(f"camera: {r['camera']}" if r["camera"] else "no camera metadata")
+    if RECEIVED.search(r["rel"]):
+        bits.append("its folder suggests it was received from someone, not taken by the owner")
     if r["heur_category"] == "duplicate":
         bits.append("hint: near-identical burst shot, a sharper copy exists")
     elif r["heur_category"] not in ("photo", "video"):
@@ -589,9 +635,14 @@ def combine(row: dict) -> tuple[str, float, str]:
     a_cat, a_conf = row["ai_category"], row["ai_conf"] or 0.0
     h_reason, a_reason = row["heur_reason"] or "", row["ai_reason"] or ""
     if row["kind"] == "video":
-        if a_cat in ("screenshot", "accidental") and a_conf >= 0.8:
+        if a_cat == "screenshot" and a_conf >= 0.8:
             return a_cat, a_conf, a_reason
-        return ("screenshot", h_conf, h_reason) if h_cat == "screenshot" else ("video", 0.9, a_reason or h_reason)
+        if a_cat == "accidental" and a_conf >= 0.8:
+            # Claude only sees one frame of a video: enough to suspect a mistake, not to delete it.
+            return a_cat, 0.55, a_reason
+        if h_cat in ("screenshot", "accidental"):
+            return h_cat, h_conf, h_reason
+        return "video", 0.9, a_reason or h_reason
     if h_cat == "duplicate" or h_conf >= 0.95:
         return h_cat, h_conf, h_reason
     if a_cat:
@@ -633,7 +684,17 @@ def organise(ctx: Ctx) -> dict:
         """UPDATE items SET category = p.category, auto_decision = p.auto_decision,
                heur_reason = p.heur_reason, ai_reason = p.ai_reason, ai_caption = p.ai_caption, period = p.period
            FROM (SELECT id, category, auto_decision, heur_reason, ai_reason, ai_caption, period FROM items) AS p
-           WHERE items.companion_of = p.id AND items.error IS NULL"""
+           WHERE items.companion_of = p.id AND items.kind = 'raw' AND items.error IS NULL"""
+    )
+    # The video half of a Live Photo goes with a deleted still; with a kept still, the live_motion policy decides.
+    live = policy.get("live_motion", "keep")
+    ctx.catalog.set_meta("live_policy", live)
+    ctx.catalog.query(
+        """UPDATE items SET category = 'live_motion', period = p.period, heur_reason = ?,
+               auto_decision = CASE WHEN p.auto_decision = 'keep' THEN ? ELSE p.auto_decision END
+           FROM (SELECT id, auto_decision, period FROM items) AS p
+           WHERE items.companion_of = p.id AND items.kind = 'video' AND items.error IS NULL""",
+        (ctx.t("motion part of a Live Photo"), live),
     )
     if ctx.library:
         remember(ctx)

@@ -221,19 +221,18 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
                 )
             }
         ids = [r["id"] for r in rows]
-        with_raw = set()
+        with_raw, with_live = set(), set()
         if ids:
             marks = ",".join("?" * len(ids))
-            with_raw = {
-                r["companion_of"]
-                for r in ctx.catalog.query(f"SELECT companion_of FROM items WHERE companion_of IN ({marks})", ids)
-            }
+            for r in ctx.catalog.query(f"SELECT companion_of, kind FROM items WHERE companion_of IN ({marks})", ids):
+                (with_raw if r["kind"] == "raw" else with_live).add(r["companion_of"])
         out = []
         for r in rows:
             item = {k: r.get(k) for k in ITEM_FIELDS}
             kept = best.get(r["dup_group"])
             item["dup_best_id"] = kept if kept != r["id"] else None
             item["has_raw"] = r["id"] in with_raw
+            item["has_live"] = r["id"] in with_live
             out.append(item)
         return out
 

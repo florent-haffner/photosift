@@ -21,7 +21,7 @@ from PIL import Image
 
 from .config import CATEGORIES
 
-VISION_CATEGORIES = [c for c in CATEGORIES if c != "video"]
+VISION_CATEGORIES = [c for c in CATEGORIES if c not in ("video", "live_motion", "junk")]
 
 SCHEMA = {
     "type": "object",
@@ -58,7 +58,10 @@ SYSTEM = """You sort a personal photo library. For every image you receive, pick
   sharp subject, artistic blur or a slightly soft but usable photo is NOT blurry.
 - accidental: pocket shot, black or white frame, finger over the lens, floor or ceiling by mistake.
 - duplicate: only use when the hint says it is a near-identical burst shot and this one is clearly worse.
-- document: receipt, ticket, form, page of text, whiteboard, ID card, parking spot, product label, slide.
+- document: a paper worth archiving: ID card, passport, contract, certificate, prescription or medical paper,
+  diploma, letter, a child's drawing or school report kept as a keepsake.
+- ephemeral: a throw-away visual note: shop receipt, parking spot or floor number, timetable, price tag,
+  product label, menu, slide or whiteboard snapped in a meeting, wifi password, delivery note.
 - meme: meme, sticker, greeting card graphic, forwarded image with overlaid text, wallpaper, logo, clip art.
 
 confidence: 0 to 1. reason: one short sentence a non-technical person understands, in {lang}.

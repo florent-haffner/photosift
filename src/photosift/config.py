@@ -15,9 +15,12 @@ CATEGORIES = (
     "blurry",  # out of focus or motion-blurred beyond use
     "accidental",  # pocket shot, black frame, finger over the lens
     "duplicate",  # near-identical to a better shot of the same moment
-    "document",  # receipt, paper, whiteboard, ticket: often useful, never obvious
+    "document",  # paper worth archiving: ID, contract, certificate, prescription, diploma, letter
+    "ephemeral",  # throw-away visual note: receipt, parking spot, timetable, label, price tag, whiteboard
     "meme",  # received image, sticker, meme, forwarded graphic
     "video",  # a video clip (judged from a key frame)
+    "live_motion",  # the short video half of an iPhone Live Photo, next to its still image
+    "junk",  # empty file, icon-sized image: not a photo at all
 )
 
 Decision = Literal["keep", "delete", "review"]
@@ -31,7 +34,10 @@ DEFAULT_POLICY: dict[str, Decision] = {
     "accidental": "delete",
     "duplicate": "delete",
     "document": "review",
+    "ephemeral": "review",
     "meme": "review",
+    "live_motion": "keep",  # set to "delete" to keep Live Photos as stills only
+    "junk": "delete",
 }
 
 

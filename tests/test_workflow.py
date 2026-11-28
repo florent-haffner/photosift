@@ -72,8 +72,11 @@ def test_full_workflow_apply_and_undo(home, library, expected, tmp_path, fake_cl
     assert job.status == "done", job.record.get("error")
     after = files_in(library)
     trashed = {f for f in after if f.startswith("_PhotoSift_Trash/")}
+    # everything flagged for review was kept by the user above, including the one-second video
+    kept = ("photo", "video", "document", "ephemeral", "meme", "live_motion")
+    reviewed = {"DCIM/100APPLE/IMG_1801.MOV"}
     assert trashed == {
-        f"_PhotoSift_Trash/{rel}" for rel, cat in expected.items() if cat not in ("photo", "video", "document", "meme")
+        f"_PhotoSift_Trash/{rel}" for rel, cat in expected.items() if cat not in kept and rel not in reviewed
     }
     assert "2023/2023-07/IMG_1000.JPG" in after and "notes.txt" in after
     assert not (library / "DCIM").exists(), "folders emptied by the moves are removed"
@@ -208,7 +211,7 @@ def test_second_cleanup_reuses_memory(home, library, tmp_path, fake_claude):
     logs = " ".join(line["msg"] for line in second.logs)
     assert "already known" in logs and "verdicts reused" in logs
     again = ctx2.catalog.items("rel='DCIM/100APPLE/IMG_1600.JPG'")[0]
-    assert again["decision"] == "keep" and again["category"] == "document", "the user's keep is remembered"
+    assert again["decision"] == "keep" and again["category"] == "ephemeral", "the user's keep is remembered"
 
 
 def test_targeted_backup_only_archives_changes(home, library, tmp_path, fake_claude):

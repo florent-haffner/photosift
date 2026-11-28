@@ -159,12 +159,21 @@ class Catalog:
         with self.tx() as db:
             q = ",".join("?" * len(ids))
             # A RAW and its JPEG are one photo: a decision on either applies to both.
-            cur = db.execute(
-                f"UPDATE items SET user_decision=? WHERE id IN ({q}) OR companion_of IN ({q}) "
-                f"OR id IN (SELECT companion_of FROM items WHERE id IN ({q}))",
+            changed = db.execute(
+                f"UPDATE items SET user_decision=? WHERE id IN ({q}) "
+                f"OR (kind='raw' AND companion_of IN ({q})) "
+                f"OR id IN (SELECT companion_of FROM items WHERE kind='raw' AND id IN ({q}))",
                 (decision, *ids, *ids, *ids),
+            ).rowcount
+            # A Live Photo's video goes with a deleted still; a kept still keeps it only if the policy says so.
+            live = {"delete": "delete", "review": "review", None: None}.get(
+                decision, self.get_meta("live_policy", "keep")
             )
-            return cur.rowcount
+            changed += db.execute(
+                f"UPDATE items SET user_decision=? WHERE kind='video' AND companion_of IN ({q}) AND id NOT IN ({q})",
+                (live, *ids, *ids),
+            ).rowcount
+            return changed
 
     # --- meta --------------------------------------------------------------------------------------------
 

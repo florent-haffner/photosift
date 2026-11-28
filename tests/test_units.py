@@ -223,8 +223,43 @@ def test_raw_and_jpeg_pairs_share_decisions(tmp_path):
 
     cat = Catalog(tmp_path / "c.sqlite")
     cat.add_entries([("a/IMG_1.JPG", "image", 1, 0.0), ("a/IMG_1.CR3", "raw", 1, 0.0), ("a/IMG_2.NEF", "raw", 1, 0.0)])
-    assert link_companions(cat) == 1
+    assert link_companions(cat) == {"raw": 1, "live": 0}
     by = {r["rel"]: r for r in cat.items()}
     assert by["a/IMG_1.CR3"]["companion_of"] == by["a/IMG_1.JPG"]["id"]
     assert cat.set_user_decision([by["a/IMG_1.CR3"]["id"]], "delete") == 2
     assert {r["rel"]: r["decision"] for r in cat.items()}["a/IMG_1.JPG"] == "delete"
+
+
+def test_live_photo_follows_its_still(tmp_path):
+    from photosift.pipeline import link_companions
+
+    cat = Catalog(tmp_path / "c.sqlite")
+    cat.add_entries([("d/IMG_9.HEIC", "image", 1, 0.0), ("d/IMG_9.MOV", "video", 1, 0.0)])
+    assert link_companions(cat) == {"raw": 0, "live": 1}
+    by = {r["rel"]: r["id"] for r in cat.items()}
+    cat.set_meta("live_policy", "delete")  # "stills only"
+    cat.set_user_decision([by["d/IMG_9.HEIC"]], "delete")
+    assert cat.item(by["d/IMG_9.MOV"])["decision"] == "delete", "the video goes with a deleted photo"
+    cat.set_user_decision([by["d/IMG_9.HEIC"]], "keep")
+    assert cat.item(by["d/IMG_9.MOV"])["decision"] == "delete", "a kept photo keeps only its still"
+    cat.set_meta("live_policy", "keep")
+    cat.set_user_decision([by["d/IMG_9.HEIC"]], "keep")
+    assert cat.item(by["d/IMG_9.MOV"])["decision"] == "keep"
+    cat.set_user_decision([by["d/IMG_9.MOV"]], "delete")
+    assert cat.item(by["d/IMG_9.HEIC"])["decision"] == "keep", "deciding on the video never touches the photo"
+
+
+def test_jpeg_reduced_decode_keeps_original_size():
+    import io as _io
+
+    img = scene(7, (4032, 3024))
+    buf = _io.BytesIO()
+    img.save(buf, "JPEG", quality=90)
+    decoded, info = read_image(buf.getvalue())
+    assert (info.width, info.height) == (4032, 3024)
+    assert 1280 <= max(decoded.size) < 4032, "decoded at reduced scale"
+
+
+def test_tiny_images_are_junk():
+    sig = analyse(Image.new("RGB", (128, 128), "red"), "STK-1.webp", MediaInfo(width=128, height=128))
+    assert sig.category == "junk" and sig.confidence >= 0.95

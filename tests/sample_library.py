@@ -337,7 +337,7 @@ def build(root: Path) -> dict[str, str]:
     # Receipt and meme
     rel = "DCIM/100APPLE/IMG_1600.JPG"
     save_jpeg(receipt_photo(), root / rel, datetime(2024, 5, 14, 18, 13))
-    expected[rel] = "document"
+    expected[rel] = "ephemeral"
     rel = "WhatsApp Images/IMG-20240105-WA0003.jpg"
     save_jpeg(meme(), root / rel, None)
     expected[rel] = "meme"
@@ -372,15 +372,30 @@ def build(root: Path) -> dict[str, str]:
         rel = "Screenshots/ScreenRecording_2024-06-02.mp4"
         _video(root / rel, "smptebars=size=1170x2532:rate=30", None)
         expected[rel] = "screenshot"
+        # an iPhone Live Photo: the still and its short video, same name
+        still = root / "DCIM/100APPLE/IMG_1800.HEIC"
+        photos[4 % len(photos)].save(still, "HEIF", quality=85, exif=exif_for(datetime(2024, 8, 15, 11, 0)))
+        expected["DCIM/100APPLE/IMG_1800.HEIC"] = "photo"
+        _video(root / "DCIM/100APPLE/IMG_1800.MOV", "testsrc2=size=1280x720:rate=30", "2024-08-15T09:00:00Z")
+        expected["DCIM/100APPLE/IMG_1800.MOV"] = "live_motion"
+        # a one-second video started by mistake
+        _video(root / "DCIM/100APPLE/IMG_1801.MOV", "testsrc2=size=1280x720:rate=30", "2024-08-15T09:05:00Z", 1)
+        expected["DCIM/100APPLE/IMG_1801.MOV"] = "accidental"
+
+    # Technical junk: an empty file and a sticker-sized image
+    (root / "DCIM/100APPLE/IMG_1802.JPG").write_bytes(b"")
+    expected["DCIM/100APPLE/IMG_1802.JPG"] = "junk"
+    meme().resize((128, 128)).save(root / "WhatsApp Images/STK-20240105-WA0007.webp")
+    expected["WhatsApp Images/STK-20240105-WA0007.webp"] = "junk"
 
     (root / "notes.txt").write_text("not a photo")
     (root / "expected.json").write_text(json.dumps(expected, indent=1, ensure_ascii=False))
     return expected
 
 
-def _video(path: Path, src: str, created: str | None) -> None:
+def _video(path: Path, src: str, created: str | None, seconds: float = 2) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["ffmpeg", "-v", "quiet", "-y", "-f", "lavfi", "-i", src, "-t", "2", "-pix_fmt", "yuv420p"]
+    cmd = ["ffmpeg", "-v", "quiet", "-y", "-f", "lavfi", "-i", src, "-t", str(seconds), "-pix_fmt", "yuv420p"]
     if created:
         cmd += ["-metadata", f"creation_time={created}"]
     subprocess.run([*cmd, str(path)], check=True, timeout=120)

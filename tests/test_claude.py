@@ -22,7 +22,7 @@ def test_claude_sorts_the_hard_cases(library):
         1: (owl, "photo"),
         2: (chat_screenshot(), "screenshot"),
         3: (screen_photo(web_screenshot()), "screen_photo"),
-        4: (receipt_photo(), "document"),
+        4: (receipt_photo(), "ephemeral"),
         5: (meme(), "meme"),
     }
     items = [VisionItem(i, img, f"file IMG_{i}.JPG, camera: iPhone") for i, (img, _) in cases.items()]

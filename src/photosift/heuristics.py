@@ -112,6 +112,9 @@ def hamming(a: str, b: str) -> int:
     return (int(a, 16) ^ int(b, 16)).bit_count()
 
 
+TINY = 256  # longest side in pixels under which an image is an icon, not a photo
+
+
 def screenshot_score(name: str, info: MediaInfo, lang: str = "en") -> tuple[float, str]:
     if SCREENSHOT_NAME.search(name):
         return 0.97, tr(lang, "file name says screenshot")
@@ -135,6 +138,11 @@ def analyse(img: Image.Image, name: str, info: MediaInfo, blur_sensitivity: floa
         contrast=float(gray.std()),
         dhash=dhash(img),
     )
+    longest = max(info.width or img.width, info.height or img.height)
+    if longest < TINY:
+        sig.category, sig.confidence = "junk", 0.96
+        sig.reason = tr(lang, "tiny image ({w}×{h}): icon, sticker or leftover thumbnail", w=img.width, h=img.height)
+        return sig
     shot, why = screenshot_score(name, info, lang)
     if shot >= 0.5:
         sig.category, sig.confidence, sig.reason = "screenshot", shot, why
