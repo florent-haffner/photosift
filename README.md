@@ -12,9 +12,8 @@ par exemple), qui classe automatiquement et se souvient d'un tri à l'autre.
 
 - **Une application de bureau** pour macOS, Windows et Linux, écrite en Rust (Tauri), claire ou sombre, en français
   ou en anglais, utilisable au clavier.
-- **Le GPU quand il y en a** : DirectML sous Windows (toute carte DirectX 12, dont NVIDIA), CUDA sous Linux en
-  option. Sur Mac, le modèle tourne sur les cœurs du processeur (42 images/s sur un M5 Pro) : CoreML ne sait pas
-  encore compiler ce modèle.
+- **Le GPU sur les trois systèmes**, par un seul chemin (WebGPU) : Metal sur Mac, Direct3D 12 sous Windows,
+  Vulkan sous Linux ; le processeur si aucun GPU ne répond. CUDA et DirectML restent disponibles en option.
 - **Des modèles locaux en renfort** : un VLM d'Ollama (Qwen, Gemma…) peut trancher avant Claude.
 
 ## Installer
@@ -165,7 +164,7 @@ make serve
 | `make model`, `make test-gpu` | Télécharger SigLIP ; le vérifier sur le GPU face au modèle de référence |
 | `make samples` | Une photothèque de test sous licence libre dans `samples/` (Openverse, raw.pixls.us) |
 | `make calibrate DIR=…` | Mesurer le pré-tri face à Claude sur un échantillon (ne modifie rien) |
-| `FEATURES=cuda make run` | SigLIP sur CUDA (Linux, CUDA 12 et cuDNN 9 installés) ; `directml` sous Windows |
+| `FEATURES=cuda make run` | SigLIP sur CUDA au lieu de WebGPU (Linux, CUDA et cuDNN installés) ; `directml` sous Windows |
 
 ```
 crates/photosift-core/src/

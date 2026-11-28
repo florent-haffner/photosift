@@ -39,7 +39,7 @@ test:
 	$(CARGO) test --workspace
 
 test-gpu: model ## Also check SigLIP on this machine's GPU against the reference model
-	$(CARGO) test --release -p photosift-core -- --ignored siglip
+	$(CARGO) test --release -p photosift-core --features webgpu -- --ignored siglip
 
 bundle: ## Installable app for this system (.dmg / .msi + .exe / .deb + .AppImage) in target/release/bundle
 	cd app && $(TAURI) build $(if $(FEATURES),--features $(FEATURES))

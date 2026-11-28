@@ -23,7 +23,7 @@ flowchart LR
   end
   SRC[(Photothèque<br/>locale ou montée)]
   BK[(Archives<br/>.zip / .7z)]
-  GPU[[SigLIP ONNX<br/>DirectML / CUDA / CPU]]
+  GPU[[SigLIP ONNX<br/>WebGPU : Metal / D3D12 / Vulkan]]
   OLL[[Ollama<br/>Qwen, VLM local]]
   CLA[[CLI claude<br/>abonnement claude.ai]]
 
@@ -101,7 +101,7 @@ LangGraph dans la version 0.2, ici sans dépendance.
 | Intégration | Comment | Pourquoi ainsi |
 |---|---|---|
 | **Claude** | `vision.rs` lance `claude -p --input-format stream-json --output-format stream-json --json-schema …` : un message avec les images en base64 (640 px), sans outils, sans réglages ni `CLAUDE.md`, sans MCP, sans session enregistrée, `ANTHROPIC_API_KEY` retirée | Utilise l'abonnement claude.ai du CLI déjà connecté ; pas de clé API ni de SDK. Le format de sortie est couvert par un test |
-| **SigLIP** | `ort` (ONNX Runtime 1.31) sur l'encodeur d'images `Xenova/siglip-base-patch16-224` en fp32 ; DirectML sur Windows, CUDA sur Linux (fonctionnalité `cuda`), sinon tous les cœurs du CPU. Sur macOS, CoreML refuse ce modèle (formats MLProgram et NeuralNetwork essayés) : CPU, 42 images/s sur M5 Pro ; `PHOTOSIFT_COREML=on` le retente. Un accélérateur qui échoue retombe sur le CPU. Les embeddings de texte sont précalculés | Pas de PyTorch ni de tokenizer à embarquer ; même résultat que le modèle de référence (test `siglip_matches_the_reference_model`). La version int8 (55 images/s) s'en écarte trop (cosinus 0,90) |
+| **SigLIP** | `ort` (ONNX Runtime 1.31) sur l'encodeur d'images `Xenova/siglip-base-patch16-224` en fp32. Un seul chemin GPU pour les trois systèmes : le moteur WebGPU d'ONNX Runtime (Dawn), qui passe par Metal sur macOS, Direct3D 12 sous Windows et Vulkan sous Linux. CUDA et DirectML restent des options de compilation. Un accélérateur qui échoue retombe sur tous les cœurs du CPU. Les embeddings de texte sont précalculés | Pas de PyTorch ni de tokenizer à embarquer ; même résultat que le modèle de référence, GPU compris (test `siglip_matches_the_reference_model`). CoreML refuse cet export, et la version int8 s'écarte trop du modèle (cosinus 0,90) |
 | **VLM local** | API HTTP d'Ollama (`/api/generate`, image en base64, température 0), par exemple `qwen3.6:27b` | Utilise les modèles déjà installés |
 | **JPEG** | `jpeg-decoder` avec réduction DCT (1/2, 1/4, 1/8) jusqu'à 1 280 px, `fast_image_resize` (SIMD), `jpeg-encoder` | Le décodage réduit évite de décompresser 12 Mpx pour en garder 1,6 |
 | **HEIC / AVIF** | macOS : ImageIO (décodeur matériel). Linux : `heif-dec` / `heif-convert` (paquet libheif-examples), ou libheif liée avec la fonctionnalité `heif`. Windows et secours : ffmpeg | libheif ≥ 1.18, exigée par `libheif-rs`, n'est pas encore dans les distributions courantes |

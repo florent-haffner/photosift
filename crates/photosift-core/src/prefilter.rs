@@ -1,8 +1,9 @@
 //! Local pre-sorting on the GPU, so that only doubtful photos go to Claude.
 //!
 //! A cascade with explicit rules:
-//! 1. **Image embeddings**: SigLIP's image encoder through ONNX Runtime (CoreML on macOS, CUDA or DirectML on
-//!    Windows and Linux when built with those features, else CPU). On its own, this level only decides
+//! 1. **Image embeddings**: SigLIP's image encoder through ONNX Runtime, on the GPU through WebGPU on all three
+//!    systems (Metal, Direct3D 12, Vulkan; CUDA or DirectML as opt-in builds), else the CPU. On its own, this level
+//!    only decides
 //!    "ordinary photo → keep" and "obvious screenshot", above a confidence threshold, and only for photos the
 //!    local analysis did not flag already. Without training it compares the image with text descriptions of each
 //!    category (zero-shot, text embeddings shipped with the app); once the library holds enough of Claude's
@@ -135,29 +136,26 @@ fn preprocess(img: &RgbImage, out: &mut Vec<f32>) {
     }
 }
 
-fn coreml_requested() -> bool {
-    std::env::var("PHOTOSIFT_COREML").as_deref() == Ok("on")
-}
-
-fn device_name() -> &'static str {
-    #[cfg(all(feature = "siglip", feature = "cuda"))]
-    {
-        use ort::ep::ExecutionProvider;
-        if ort::ep::CUDA::is_available().unwrap_or(false) {
-            return "CUDA";
+/// The GPU path compiled in, as the interface names it. WebGPU is the one path for the three systems: Metal on
+/// macOS, Direct3D 12 on Windows, Vulkan on Linux. CUDA and DirectML stay available as opt-in builds.
+pub fn device_name() -> &'static str {
+    if cfg!(not(feature = "siglip")) {
+        "CPU"
+    } else if cfg!(feature = "cuda") {
+        "CUDA"
+    } else if cfg!(feature = "directml") {
+        "DirectML"
+    } else if cfg!(feature = "webgpu") {
+        if cfg!(target_os = "macos") {
+            "GPU (Metal)"
+        } else if cfg!(windows) {
+            "GPU (Direct3D 12)"
+        } else {
+            "GPU (Vulkan)"
         }
+    } else {
+        "CPU"
     }
-    #[cfg(all(feature = "siglip", feature = "directml"))]
-    {
-        use ort::ep::ExecutionProvider;
-        if ort::ep::DirectML::is_available().unwrap_or(false) {
-            return "DirectML";
-        }
-    }
-    if cfg!(all(feature = "siglip", target_os = "macos")) && coreml_requested() {
-        return "CoreML";
-    }
-    "CPU"
 }
 
 #[cfg(feature = "siglip")]
@@ -177,22 +175,14 @@ impl Embedder {
         let e = |e: ort::Error<ort::session::builder::SessionBuilder>| anyhow::anyhow!("{e}");
         #[allow(unused_mut)]
         let mut providers: Vec<ep::ExecutionProviderDispatch> = vec![];
+        #[cfg(feature = "webgpu")]
+        if std::env::var("PHOTOSIFT_GPU").as_deref() != Ok("off") {
+            providers.push(ep::WebGPU::default().with_validation_mode(ep::webgpu::ValidationMode::Disabled).build());
+        }
         #[cfg(feature = "cuda")]
         providers.push(ep::CUDA::default().build());
         #[cfg(feature = "directml")]
         providers.push(ep::DirectML::default().build());
-        // CoreML cannot compile this export yet (MLProgram: dynamic shapes; NeuralNetwork: the attention head), so
-        // macOS runs on the CPU unless PHOTOSIFT_COREML=on asks to try it.
-        #[cfg(target_os = "macos")]
-        if coreml_requested() {
-            providers.push(
-                ep::CoreML::default()
-                    .with_model_format(ep::coreml::ModelFormat::MLProgram)
-                    .with_compute_units(ep::coreml::ComputeUnits::All)
-                    .with_model_cache_dir(model_dir().join("coreml-cache").to_string_lossy())
-                    .build(),
-            );
-        }
         let env = ort::init().with_name("photosift").build()?;
         let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         let path = std::env::var_os("PHOTOSIFT_SIGLIP_ONNX").map(PathBuf::from).unwrap_or_else(model_path);

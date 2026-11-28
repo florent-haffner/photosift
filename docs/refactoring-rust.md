@@ -11,9 +11,9 @@ version 0.3 est une application de bureau en Rust, avec la même interface et le
   au CLI `claude`, PyTorch par ONNX Runtime. Une coquille Tauri affiche l'interface.
 - **Gagné** : un installateur de 13 Mo, un démarrage instantané, HEIC environ 3 fois plus rapide sur Mac, une
   dépendance de moins au cycle de mises à jour de LangChain, un typage fort.
-- **Perdu** : le modèle d'images local ne tourne plus sur le GPU du Mac (42 images/s sur le processeur au lieu de 145
-  sur MPS). Le SMB direct est remplacé par le montage du système.
-- **À vérifier** : les builds Windows (DirectML) et Linux, à lancer dans la CI ; la calibration du pré-tri sur une
+- **Moins bien qu'avant** : sur Mac, le modèle d'images local tourne sur le GPU par WebGPU à environ 58 images/s,
+  contre 145 avec PyTorch sur MPS en 0.2. Le SMB direct est remplacé par le montage du système.
+- **À vérifier** : WebGPU sur la 2080 Ti (Windows et Linux) ; la calibration du pré-tri sur une
   vraie photothèque.
 
 ## Ce qui a été porté
@@ -54,7 +54,7 @@ publier la progression. En Rust, une boucle sur `pipeline::STEPS` le remplace, a
 | 960 JPEG de 12 Mpx (commande `scan`, démarrage compris) | 5,6 s | 5,1 s |
 | 120 HEIC | 7,2 s | **2,6 s** |
 | Démarrage | environ 1 s | instantané |
-| SigLIP | **145 images/s** (GPU MPS) | 42 images/s (CPU) |
+| SigLIP | **145 images/s** (GPU, PyTorch MPS) | 58 images/s (GPU, WebGPU/Metal) ; 42 sur CPU |
 | Claude | environ 7 s par lot de 8 | identique (même CLI) |
 
 Sur 100 000 photos, Claude reste le poste dominant (plusieurs heures). Le pré-tri local passe de 12 à 40 minutes sur
@@ -65,8 +65,8 @@ Mac, ce qui pèse peu face à ce total.
 - **CoreML refuse le modèle SigLIP.** Au format MLProgram, la première convolution n'a pas d'attribut `pads` ;
   corrigée à la main, le modèle bute ensuite sur les formes dynamiques, même avec une taille de lot fixée. Au format
   NeuralNetwork, c'est la tête d'attention qui échoue. La version int8 du modèle est plus rapide (55 images/s), mais
-  trop éloignée du modèle de référence (cosinus 0,90 au lieu de plus de 0,98). Le Mac tourne donc sur le CPU, et
-  `PHOTOSIFT_COREML=on` permet de retenter. Tout accélérateur qui échoue retombe sur le CPU sans casser le pré-tri.
+  trop éloignée du modèle de référence (cosinus 0,90 au lieu de plus de 0,98). Le Mac passe donc par WebGPU (Metal),
+  voir plus bas. Tout accélérateur qui échoue retombe sur le CPU sans casser le pré-tri.
 - **ONNX Runtime 1.31** exige macOS 13.4 et la bibliothèque `clang_rt` de Clang à l'édition de liens : c'est le rôle
   de `crates/photosift-core/build.rs` et de `.cargo/config.toml`.
 - **libheif** : `libheif-rs` demande libheif 1.18, absente d'Ubuntu 22.04 et 24.04. Sous Linux, les HEIC passent par
@@ -78,8 +78,30 @@ Mac, ce qui pèse peu face à ce total.
   l'adresse (429) après quelques dizaines de fichiers. Le script de photos d'exemple passe donc par Openverse (images
   sous licence libre, surtout hébergées sur Flickr) ; Commons reste disponible avec `--source commons`.
 
+## GPU : un seul chemin pour les trois systèmes
+
+Question posée : puisque ONNX Runtime ne passe pas par le GPU du Mac, faut-il un petit environnement Python embarqué
+pour cette partie du pipeline, avec le même code sur les trois systèmes ?
+
+| Option | Mac (M5 Pro) | Windows / Linux | Coût | Verdict |
+|---|---|---|---|---|
+| Python + `onnxruntime` embarqué | Même moteur que Rust : CoreML refuse le modèle, rien de gagné | Identique à Rust | Un interpréteur à embarquer et signer, un processus de plus | **Non** : aucun gain |
+| Python + PyTorch embarqué | 145 images/s (MPS) | CUDA ; pas de GPU AMD ou Intel sous Windows | 0,7 à 2 Go par système, packaging fragile (PyInstaller, signature), démarrage lent | **Non** : environ 15 minutes gagnées sur 100 000 photos, pour un traitement de plusieurs heures (Claude) |
+| **ONNX Runtime + WebGPU, en Rust** | **58 images/s**, sur le GPU (Metal) | Direct3D 12 (toutes cartes) et Vulkan | Rien : une fonctionnalité de la même bibliothèque, toujours un binaire unique | **Retenu** |
+| Rust + candle (Metal, CUDA) | Probablement proche de PyTorch | CUDA seulement | Réécrire le modèle et la conversion des poids | Piste si le GPU du Mac devenait un goulot |
+
+Ce qui est en place :
+- La fonctionnalité `webgpu` est activée par défaut dans l'app et le CLI, sur les trois systèmes.
+- Mesures sur le M5 Pro : 55 à 59 images/s, et toujours 59 avec un seul cœur CPU, preuve que le GPU fait le calcul.
+  Sans WebGPU : 39 à 42 images/s sur 18 cœurs, 20 sur un seul.
+- Le test de référence passe sur le GPU : même résultat que le modèle Python.
+- Si aucun GPU ne répond (pas de pilote Vulkan, machine virtuelle), la session retombe sur le CPU.
+  `PHOTOSIFT_GPU=off` force le CPU.
+- CUDA et DirectML restent disponibles à la compilation (`FEATURES=cuda`, `FEATURES=directml`).
+
 ## Vérifications faites
 
+- `make test-gpu` : SigLIP sur le GPU du Mac par WebGPU, identique au modèle de référence.
 - `make check` : formatage, clippy sans avertissement (avec et sans le modèle local), 20 tests. Parmi eux, un tri
   complet sur une photothèque synthétique : sauvegarde, faux Claude, revue par l'API, corbeille, rangement par date,
   annulation, mémoire d'un tri à l'autre. S'y ajoutent la reprise après arrêt et la protection HTTP.
@@ -96,5 +118,5 @@ Mac, ce qui pèse peu face à ce total.
 
 1. Lancer la CI (`make ci`) pour vérifier les builds Windows et Linux, puis tester l'application sur le PC.
 2. Calibrer le pré-tri sur vos photos : `make calibrate DIR=… N=1500` (environ 190 requêtes Claude).
-3. Remettre SigLIP sur le GPU du Mac : un export ONNX à formes statiques que CoreML accepte, ou candle avec Metal.
+3. Mesurer WebGPU sur la 2080 Ti ; si CUDA y fait nettement mieux, le proposer dans l'installateur Linux.
 4. Signer les installateurs (Developer ID, Authenticode), puis fusionner `rust` dans `main` et poser le tag `v0.3.0`.

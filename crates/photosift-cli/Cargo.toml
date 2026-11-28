@@ -11,10 +11,11 @@ name = "photosift"
 path = "src/main.rs"
 
 [features]
-default = ["siglip"]
+default = ["siglip", "webgpu"]
 siglip = ["photosift-core/siglip"]
 cuda = ["photosift-core/cuda"]
 directml = ["photosift-core/directml"]
+webgpu = ["photosift-core/webgpu"]
 heif = ["photosift-core/heif"]
 
 [dependencies]

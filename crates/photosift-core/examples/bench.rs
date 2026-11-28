@@ -29,7 +29,7 @@ fn main() -> anyhow::Result<()> {
     {
         let e = photosift_core::prefilter::embedder()?;
         let refs: Vec<_> = imgs.iter().take(32).collect();
-        e.images(&refs)?; // warm-up (CoreML compiles the graph on first use)
+        e.images(&refs)?; // warm-up: the GPU backend compiles its shaders on first use
         let refs: Vec<_> = imgs.iter().take(imgs.len() / 32 * 32).collect();
         let t = Instant::now();
         e.images(&refs)?;

@@ -8,10 +8,12 @@ repository.workspace = true
 
 [features]
 default = ["siglip"]
-# Local pre-sorting with SigLIP through ONNX Runtime (CoreML on macOS, CUDA / DirectML elsewhere).
+# Local pre-sorting with SigLIP through ONNX Runtime (CPU; GPU with the webgpu, cuda or directml features).
 siglip = ["dep:ort"]
 cuda = ["siglip", "ort/cuda"]
 directml = ["siglip", "ort/directml"]
+# One GPU path for all three systems: WebGPU (Metal on macOS, Direct3D 12 on Windows, Vulkan on Linux).
+webgpu = ["siglip", "ort/webgpu"]
 # HEIC decoding through libheif on Linux and Windows (macOS uses ImageIO).
 heif = ["dep:libheif-rs"]
 
@@ -43,7 +45,7 @@ tiny_http = "0.12"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
-ort = { version = "=2.0.0-rc.15", optional = true, features = ["coreml"] }
+ort = { version = "=2.0.0-rc.15", optional = true }
 libheif-rs = { version = "1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
