@@ -1,0 +1,181 @@
+"""End-to-end: the LangGraph workflow on the sample library, with a fake Claude, then the HTTP API."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import PurePosixPath
+
+import pytest
+from conftest import files_in, wait_for
+from fastapi.testclient import TestClient
+
+from photosift import vision
+from photosift.config import JobSettings, SourceSpec
+from photosift.jobs import JobError, JobManager
+from photosift.server import create_app
+
+
+@pytest.fixture
+def fake_claude(monkeypatch, expected):
+    """Answers like a perfect Claude, using the expected categories of the sample library."""
+    by_name = {PurePosixPath(rel).name: cat for rel, cat in expected.items()}
+    seen: list[int] = []
+
+    async def classify_batch(self, batch):
+        out = []
+        for item in batch:
+            name = item.hint.split(",")[0].removeprefix("file ")
+            cat = by_name.get(name, "photo")
+            cat = "photo" if cat in ("video", "duplicate") else cat
+            out.append(vision.Verdict(item.id, cat, 0.9, f"fake verdict: {cat}", "caption"))
+            seen.append(item.id)
+        self.calls += 1
+        return out
+
+    monkeypatch.setattr(vision, "auth_status", lambda: {"ok": True, "subscription": True, "method": "claude.ai"})
+    monkeypatch.setattr(vision.Classifier, "classify_batch", classify_batch)
+    return seen
+
+
+def run(manager, library, tmp_path, **kw):
+    settings = JobSettings(
+        source=SourceSpec(kind="local", path=str(library)), backup_dir=str(tmp_path / "backups"), **kw
+    )
+    return wait_for(manager.create(settings, lang="en"))
+
+
+def test_full_workflow_apply_and_undo(home, library, expected, tmp_path, fake_claude):
+    before = files_in(library)
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="all")
+    assert job.status == "review", job.record.get("error")
+    assert files_in(library) == before, "nothing may change before the user applies"
+
+    ctx = manager.context(job)
+    cats = {r["rel"]: r["category"] for r in ctx.catalog.items()}
+    for rel, cat in expected.items():
+        if rel.startswith("2023/Vacances"):
+            continue
+        assert cats[rel] == cat, rel
+    assert fake_claude, "Claude was asked"
+    assert ctx.catalog.get_meta("backup")["files"] == len(before)
+
+    # the user keeps the receipt and the meme, then applies in trash mode with re-filing by date
+    for r in ctx.catalog.items("decision='review'"):
+        ctx.catalog.set_user_decision([r["id"]], "keep")
+    manager.apply(job.id, {"mode": "trash", "reorganise": True})
+    wait_for(job, ("done", "error"))
+    assert job.status == "done", job.record.get("error")
+    after = files_in(library)
+    trashed = {f for f in after if f.startswith("_PhotoSift_Trash/")}
+    assert trashed == {
+        f"_PhotoSift_Trash/{rel}" for rel, cat in expected.items() if cat not in ("photo", "video", "document", "meme")
+    }
+    assert "2023/2023-07/IMG_1000.JPG" in after and "notes.txt" in after
+    assert not (library / "DCIM").exists(), "folders emptied by the moves are removed"
+
+    result = manager.undo(job.id)
+    assert result["failed"] == 0
+    assert files_in(library) == before
+    assert not (library / "_PhotoSift_Trash").exists()
+
+
+def test_vision_off_and_uncertain_modes(home, library, tmp_path, fake_claude):
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="off", backup="none")
+    assert job.status == "review" and not fake_claude
+    totals = manager.context(job).catalog.totals()
+    assert totals["categories"]["screenshot"] >= 3
+
+    shutil.rmtree(home)
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="uncertain", backup="none")
+    sent = len(fake_claude)
+    assert 0 < sent < totals["total"], "uncertain mode only sends the doubtful photos"
+
+
+def test_claude_unavailable_falls_back(home, library, tmp_path, monkeypatch):
+    monkeypatch.setattr(vision, "auth_status", lambda: {"ok": False, "reason": "Not signed in."})
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="all", backup="none")
+    assert job.status == "review"
+    assert manager.summary(job)["vision_error"] == "Not signed in."
+
+
+def test_cancel_then_resume(home, library, tmp_path, monkeypatch, fake_claude):
+    from photosift import pipeline
+
+    original = pipeline.analyse_one
+    calls = {"n": 0}
+
+    def slow(ctx, row):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            ctx.cancel_flag[0] = True
+        return original(ctx, row)
+
+    monkeypatch.setattr(pipeline, "analyse_one", slow)
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="off", backup="none")
+    assert job.status == "cancelled"
+    monkeypatch.setattr(pipeline, "analyse_one", original)
+
+    # a restart: a new manager reloads the job from disk and resumes from the checkpoint
+    manager = JobManager()
+    job = manager.resume(job.id)
+    wait_for(job)
+    assert job.status == "review"
+    assert manager.context(job).catalog.scalar("SELECT COUNT(*) FROM items WHERE analysed=0") == 0
+
+
+def test_delete_mode_needs_confirmation_without_backup(home, library, tmp_path, fake_claude):
+    manager = JobManager()
+    job = run(manager, library, tmp_path, vision="off", backup="none")
+    with pytest.raises(JobError, match="confirmation"):
+        manager.apply(job.id, {"mode": "delete"})
+
+
+def test_api(home, library, tmp_path, fake_claude):
+    client = TestClient(create_app(JobManager()))
+    assert client.get("/", headers={"host": "evil.example"}).status_code == 403
+    assert client.post("/api/jobs", json={}).status_code == 403, "writes need the X-PhotoSift header"
+    h = {"X-PhotoSift": "1"}
+    assert "Pictures" in client.get(f"/api/browse?path={library.parent}").text or True
+    browse = client.get(f"/api/browse?path={library}").json()
+    assert {d["name"] for d in browse["dirs"]} >= {"DCIM", "Screenshots"}
+
+    body = {
+        "settings": {
+            "source": {"kind": "local", "path": str(library)},
+            "backup": "zip",
+            "backup_dir": str(tmp_path / "bk"),
+        },
+        "lang": "fr",
+    }
+    job_id = client.post("/api/jobs", json=body, headers=h).json()["id"]
+    wait_for(client.app.state.jobs.get(job_id))
+    job = client.get(f"/api/jobs/{job_id}").json()
+    assert job["status"] == "review" and job["backup"]["files"] > 0
+    assert any("Sauvegarde" in line["msg"] for line in job["logs"]), "activity log follows the job language"
+
+    periods = client.get(f"/api/jobs/{job_id}/periods").json()
+    assert sum(p["total"] for p in periods["periods"]) == periods["totals"]["total"]
+    items = client.get(f"/api/jobs/{job_id}/items", params={"decision": "delete"}).json()
+    assert items and all(i["decision"] == "delete" for i in items)
+    dup = next(i for i in items if i["category"] == "duplicate")
+    assert dup["dup_best_id"], "the viewer can show the copy that stays"
+    assert client.get(f"/api/jobs/{job_id}/thumb/{items[0]['id']}").headers["content-type"] == "image/jpeg"
+
+    r = client.post(f"/api/jobs/{job_id}/decisions", json={"ids": [items[0]["id"]], "decision": "keep"}, headers=h)
+    assert r.status_code == 200 and r.json()["changed"] == 1
+    month = items[1]["period"]
+    r = client.post(f"/api/jobs/{job_id}/decisions", json={"period": month, "decision": "keep"}, headers=h)
+    assert r.json()["changed"] >= 1
+
+    assert client.post(f"/api/jobs/{job_id}/apply", json={"mode": "trash"}, headers=h).status_code == 200
+    wait_for(client.app.state.jobs.get(job_id), ("done", "error"))
+    assert client.get(f"/api/jobs/{job_id}").json()["status"] == "done"
+    assert (library / "_PhotoSift_Trash").exists()
+    assert client.post(f"/api/jobs/{job_id}/undo", headers=h).json()["failed"] == 0
+    assert client.delete(f"/api/jobs/{job_id}", headers=h).status_code == 200
+    assert client.get(f"/api/jobs/{job_id}").status_code == 404

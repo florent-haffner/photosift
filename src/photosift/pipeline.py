@@ -1,0 +1,683 @@
+"""The steps of a cleanup, as plain functions over a job context. `graph.py` wires them into LangGraph."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import io
+import math
+import re
+import shutil
+import tempfile
+import time
+from collections import Counter, defaultdict
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+
+from PIL import Image
+
+from . import backup as backup_mod
+from .catalog import Catalog
+from .config import JobSettings
+from .heuristics import analyse, hamming
+from .i18n import tr
+from .media import (
+    date_from_name,
+    ffmpeg_available,
+    kind_of,
+    probe_video,
+    read_image,
+    thumbnail,
+    video_frame,
+)
+from .sources import TRASH_DIR, Entry, Source
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass
+class Ctx:
+    job_id: str
+    dir: Path
+    settings: JobSettings
+    catalog: Catalog
+    source: Source
+    lang: str = "en"
+    report: Callable[[str, int, int, str], None] = lambda step, done, total, msg: None
+    log: Callable[[str], None] = lambda msg: None
+    cancel_flag: list[bool] = field(default_factory=lambda: [False])
+
+    def t(self, text: str, **kw) -> str:
+        return tr(self.lang, text, **kw)
+
+    def cancelled(self) -> bool:
+        return self.cancel_flag[0]
+
+    def check(self) -> None:
+        if self.cancelled():
+            raise Cancelled()
+
+    @property
+    def thumbs(self) -> Path:
+        path = self.dir / "thumbs"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+
+# --- 1. Inventory + backup --------------------------------------------------------------------------------
+
+
+def inventory(ctx: Ctx) -> dict:
+    ctx.report("backup", 0, 0, ctx.t("Listing files…"))
+    batch: list[tuple] = []
+    count = total = 0
+    for entry in ctx.source.walk():
+        batch.append((entry.rel, entry.size, entry.mtime))
+        count += 1
+        total += entry.size
+        if len(batch) >= 2000:
+            _flush_files(ctx.catalog, batch)
+            ctx.report("backup", 0, 0, ctx.t("Listing files… {n}", n=f"{count:,}"))
+            ctx.check()
+    _flush_files(ctx.catalog, batch)
+    ctx.catalog.set_meta("inventory", {"files": count, "bytes": total})
+    ctx.log(ctx.t("Found {n} files ({gb} GB) in {src}", n=f"{count:,}", gb=f"{total / 1e9:.2f}", src=ctx.source.label))
+    return {"files": count, "bytes": total}
+
+
+def _flush_files(catalog: Catalog, batch: list[tuple]) -> None:
+    with catalog.tx() as db:
+        db.executemany("INSERT OR REPLACE INTO files(rel, size, mtime) VALUES (?,?,?)", batch)
+    batch.clear()
+
+
+def run_backup(ctx: Ctx) -> dict:
+    existing = ctx.catalog.get_meta("backup")
+    if existing and Path(existing.get("path", "")).exists():
+        return existing
+    if ctx.settings.backup == "none":
+        ctx.log(ctx.t("Backup skipped (disabled in the settings)"))
+        result = {"skipped": True}
+        ctx.catalog.set_meta("backup", result)
+        return result
+    entries = [Entry(r["rel"], r["size"], r["mtime"]) for r in ctx.catalog.query("SELECT * FROM files ORDER BY rel")]
+    dest = Path(ctx.settings.backup_dir).expanduser()
+    ctx.log(ctx.t("Backing up {n} files to {dest} ({fmt})", n=f"{len(entries):,}", dest=dest, fmt=ctx.settings.backup))
+
+    last = [0.0]
+
+    def progress(done: int, total: int, current: str) -> None:
+        if time.time() - last[0] > 0.3 or done == total:
+            last[0] = time.time()
+            ctx.report("backup", done, total, ctx.t("Verifying the archive…") if current == "verifying" else current)
+
+    result = backup_mod.make_backup(ctx.source, entries, dest, ctx.settings.backup, progress, ctx.cancelled)
+    ctx.catalog.set_meta("backup", result)
+    ctx.log(
+        ctx.t(
+            "Backup written and verified: {path} ({gb} GB, {s} s)",
+            path=result["path"],
+            gb=f"{result['bytes'] / 1e9:.2f}",
+            s=result["seconds"],
+        )
+    )
+    return result
+
+
+# --- 2. Explore --------------------------------------------------------------------------------------------
+
+
+def explore(ctx: Ctx) -> dict:
+    """Understand how the library is organised and register every media file in the catalog."""
+    files = ctx.catalog.query("SELECT rel, size, mtime FROM files")
+    by_kind: Counter[str] = Counter()
+    by_ext: Counter[str] = Counter()
+    folders: dict[str, dict] = defaultdict(lambda: {"files": 0, "media": 0, "bytes": 0})
+    rows = []
+    for f in files:
+        rel = PurePosixPath(f["rel"])
+        kind = kind_of(rel.name)
+        top = rel.parts[0] if len(rel.parts) > 1 else "."
+        folders[top]["files"] += 1
+        folders[top]["bytes"] += f["size"]
+        if kind is None or (kind == "video" and not ctx.settings.include_videos):
+            by_kind["other"] += 1
+            continue
+        folders[top]["media"] += 1
+        by_kind[kind] += 1
+        by_ext[rel.suffix.lower()] += 1
+        rows.append((f["rel"], kind, f["size"], f["mtime"]))
+    ctx.catalog.add_entries(rows)
+
+    depth = max((len(PurePosixPath(f["rel"]).parts) for f in files), default=1) - 1
+    patterns = _layout_patterns([f["rel"] for f in files])
+    summary = {
+        "kinds": dict(by_kind),
+        "extensions": dict(by_ext.most_common(12)),
+        "folders": sorted(({"name": k, **v} for k, v in folders.items()), key=lambda x: -x["media"])[:40],
+        "folder_count": len(folders),
+        "max_depth": depth,
+        "patterns": patterns,
+    }
+    ctx.catalog.set_meta("structure", summary)
+    ctx.log(
+        ctx.t(
+            "Library layout: {patterns}; {img} images, {vid} videos, {raw} RAW, {other} other files",
+            patterns=", ".join(ctx.t(p) for p in patterns) or ctx.t("no particular pattern"),
+            img=f"{by_kind['image']:,}",
+            vid=f"{by_kind['video']:,}",
+            raw=f"{by_kind['raw']:,}",
+            other=f"{by_kind['other']:,}",
+        )
+    )
+    return summary
+
+
+def _layout_patterns(rels: list[str]) -> list[str]:
+    found = []
+    tops = {PurePosixPath(r).parts[0] for r in rels if len(PurePosixPath(r).parts) > 1}
+    if any(re.fullmatch(r"(19|20)\d{2}", t) for t in tops):
+        found.append("year folders")
+    if any(re.search(r"(19|20)\d{2}[-_ ]?(0[1-9]|1[0-2])", r.rsplit("/", 1)[0]) for r in rels if "/" in r):
+        found.append("dated folders")
+    names = " ".join(PurePosixPath(r).name for r in rels[:5000])
+    if "DCIM" in " ".join(tops) or re.search(r"\b(IMG|DSC|PXL|DSCN|P\d{3})_?\d{3,}", names):
+        found.append("camera roll")
+    if "-WA" in names:
+        found.append("WhatsApp media")
+    if re.search(r"screen ?shot|capture d", names, re.IGNORECASE):
+        found.append("screenshots mixed in")
+    if not tops:
+        found.append("flat folder")
+    return found
+
+
+# --- 3. Analyse ---------------------------------------------------------------------------------------------
+
+
+def analyse_all(ctx: Ctx, workers: int = 6) -> dict:
+    todo = ctx.catalog.query("SELECT id, rel, kind, size, mtime FROM items WHERE analysed=0 ORDER BY rel")
+    total = ctx.catalog.scalar("SELECT COUNT(*) FROM items")
+    done = total - len(todo)
+    ctx.report("analyse", done, total, ctx.t("Reading photos…"))
+    pending: list[tuple[int, dict]] = []
+
+    def work(row: dict) -> tuple[int, dict]:
+        if ctx.cancelled():
+            return row["id"], {}
+        try:
+            return row["id"], analyse_one(ctx, row)
+        except Exception as exc:  # unreadable or corrupt file: keep it, report it
+            return row["id"], {
+                "analysed": 1,
+                "error": f"{exc.__class__.__name__}: {exc}"[:300],
+                "category": "photo",
+                "auto_decision": "keep",
+            }
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for item_id, fields in pool.map(work, todo):
+            if fields:
+                pending.append((item_id, fields))
+            done += 1
+            if len(pending) >= 50:
+                ctx.catalog.update_many(pending)
+                pending.clear()
+                ctx.report(
+                    "analyse",
+                    done,
+                    total,
+                    ctx.t("Reading photos… {done}/{total}", done=f"{done:,}", total=f"{total:,}"),
+                )
+            ctx.check()
+    ctx.catalog.update_many(pending)
+    errors = ctx.catalog.scalar("SELECT COUNT(*) FROM items WHERE error IS NOT NULL")
+    if errors:
+        ctx.log(ctx.t("{n} files could not be read; they are kept untouched", n=errors))
+    return {"analysed": total, "errors": errors}
+
+
+def analyse_one(ctx: Ctx, row: dict) -> dict:
+    rel, kind = row["rel"], row["kind"]
+    name = PurePosixPath(rel).name
+    sha = hashlib.sha1()
+    fields: dict = {"analysed": 1}
+    img: Image.Image | None = None
+
+    if kind == "video":
+        local = ctx.source.local_path(rel)
+        tmp = None
+        if local is None and ffmpeg_available():
+            with (
+                tempfile.NamedTemporaryFile(suffix=PurePosixPath(rel).suffix, delete=False) as tmp,
+                ctx.source.open(rel) as src,
+            ):  # network share: ffmpeg needs a local copy
+                shutil.copyfileobj(src, tmp, 4 * 1024 * 1024)
+            local = Path(tmp.name)
+        try:
+            info = probe_video(local) if local else probe_video(Path("/nonexistent"))
+            img = video_frame(local, info.duration) if local else None
+        finally:
+            if tmp:
+                Path(tmp.name).unlink(missing_ok=True)
+        with ctx.source.open(rel) as src:  # hash the first 8 MB + size: enough to catch exact copies
+            sha.update(src.read(8 * 1024 * 1024))
+        sha.update(str(row["size"]).encode())
+        fields.update(duration=info.duration, camera=info.camera, software=info.software)
+        if img is not None:
+            info.width, info.height = info.width or img.width, info.height or img.height
+    else:
+        with ctx.source.open(rel) as src:
+            data = src.read()
+        sha.update(data)
+        try:
+            img, info = read_image(data)
+        except Exception:
+            if kind != "raw":
+                raise
+            from .media import MediaInfo
+
+            info, img = MediaInfo(), None
+        fields.update(camera=info.camera, software=info.software)
+
+    taken, source = info.taken_at, info.date_source
+    if taken is None:
+        taken = date_from_name(name)
+        source = "name" if taken else "mtime"
+    if taken is None:
+        taken = datetime.fromtimestamp(row["mtime"])
+    fields.update(
+        sha1=sha.hexdigest(), width=info.width, height=info.height, taken_at=taken.isoformat(), date_source=source
+    )
+
+    if img is not None:
+        sig = analyse(img, name, info, ctx.settings.blur_sensitivity, ctx.lang)
+        fields.update(
+            sharpness=round(sig.sharpness, 1),
+            brightness=round(sig.brightness, 1),
+            contrast=round(sig.contrast, 1),
+            dhash=sig.dhash,
+        )
+        category, conf, reason = sig.category, sig.confidence, sig.reason
+        if kind == "video" and category != "screenshot":
+            # A frame of a video says little about blur; screen recordings are caught by their name.
+            category, conf, reason = "video", 0.6, ctx.t("video clip")
+        thumbnail(img, 360).save(ctx.thumbs / f"{row['id']}.jpg", "JPEG", quality=82)
+        thumbnail(img, 1280).save(ctx.thumbs / f"{row['id']}_l.jpg", "JPEG", quality=85)
+        fields["thumb"] = f"{row['id']}.jpg"
+    else:
+        category, conf = ("video", 0.6) if kind == "video" else ("photo", 0.6)
+        reason = ctx.t("no preview available (ffmpeg missing)" if kind == "video" else "RAW file, kept as is")
+    fields.update(heur_category=category, heur_conf=conf, heur_reason=reason)
+    return fields
+
+
+# --- 4. Duplicates -------------------------------------------------------------------------------------------
+
+
+def find_duplicates(ctx: Ctx, max_distance: int = 6, window_s: int = 900) -> dict:
+    """Exact copies (same bytes) anywhere, and near-identical shots taken within a few minutes."""
+    rows = ctx.catalog.query(
+        "SELECT id, rel, kind, sha1, dhash, taken_at, sharpness, width, height, size, heur_category, heur_conf "
+        "FROM items "
+        "WHERE error IS NULL AND sha1 IS NOT NULL ORDER BY taken_at"
+    )
+    parent = {r["id"]: r["id"] for r in rows}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        parent[find(a)] = find(b)
+
+    exact: dict[str, int] = {}
+    for r in rows:
+        if r["sha1"] in exact:
+            union(r["id"], exact[r["sha1"]])
+        else:
+            exact[r["sha1"]] = r["id"]
+    images = [r for r in rows if r["dhash"] and r["kind"] != "video"]
+    times = [datetime.fromisoformat(r["taken_at"]).timestamp() for r in images]
+    for i, a in enumerate(images):
+        j = i + 1
+        while j < len(images) and times[j] - times[i] <= window_s:
+            if hamming(a["dhash"], images[j]["dhash"]) <= max_distance:
+                union(a["id"], images[j]["id"])
+            j += 1
+
+    groups: dict[int, list[dict]] = defaultdict(list)
+    for r in rows:
+        groups[find(r["id"])].append(r)
+    updates, dup_count = [], 0
+    for gid, members in groups.items():
+        if len(members) < 2:
+            continue
+        best = max(members, key=_quality)
+        for m in members:
+            is_best = m["id"] == best["id"]
+            fields = {"dup_group": gid, "best_in_group": int(is_best)}
+            already_bad = m["heur_category"] in ("blurry", "accidental", "screenshot") and (m["heur_conf"] or 0) >= 0.85
+            if not is_best and not already_bad:
+                same = m["sha1"] == best["sha1"]
+                fields.update(
+                    heur_category="duplicate",
+                    heur_conf=0.99 if same else 0.8,
+                    heur_reason=ctx.t(
+                        "exact copy of {name}" if same else "near-identical to a sharper shot: {name}",
+                        name=PurePosixPath(best["rel"]).name,
+                    ),
+                )
+                dup_count += 1
+            updates.append((m["id"], fields))
+    ctx.catalog.update_many(updates)
+    ctx.log(
+        ctx.t(
+            "Duplicates: {n} extra copies in {g} groups", n=dup_count, g=sum(1 for g in groups.values() if len(g) > 1)
+        )
+    )
+    return {"duplicates": dup_count}
+
+
+_COPY_WORDS = re.compile(r"backup|sauvegarde|copy|copie|kopie|\(\d+\)|export|old|ancien", re.IGNORECASE)
+
+
+def _quality(m: dict) -> tuple:
+    """Which member of a duplicate group to keep: sharpest and largest, then the original rather than a copy."""
+    pixels = (m["width"] or 1) * (m["height"] or 1)
+    return (
+        round((m["sharpness"] or 0) * math.log(pixels + 2)),
+        m["size"] or 0,
+        -len(_COPY_WORDS.findall(m["rel"])),
+        -len(m["rel"]),
+    )
+
+
+# --- 5. Claude vision ---------------------------------------------------------------------------------------
+
+
+def vision_candidates(ctx: Ctx) -> list[dict]:
+    mode = ctx.settings.vision
+    if mode == "off":
+        return []
+    base = (
+        "SELECT * FROM items WHERE error IS NULL AND thumb IS NOT NULL AND ai_category IS NULL "
+        "AND NOT (heur_category='duplicate' AND heur_conf>=0.99)"
+    )
+    if mode == "uncertain":
+        base += " AND (heur_conf < 0.9 AND NOT (heur_category='photo' AND heur_conf>=0.75))"
+    return ctx.catalog.query(base + " ORDER BY taken_at")
+
+
+def run_vision(ctx: Ctx) -> dict:
+    from .vision import Classifier, VisionItem, auth_status
+
+    todo = vision_candidates(ctx)
+    if not todo:
+        if ctx.settings.vision != "off":
+            ctx.log(ctx.t("Claude: nothing left to look at"))
+        return {"sent": 0}
+    status = auth_status()
+    if not status["ok"]:
+        ctx.log(ctx.t("Claude unavailable ({reason}): using local analysis only", reason=status["reason"]))
+        ctx.catalog.set_meta("vision_error", status["reason"])
+        return {"sent": 0, "error": status["reason"]}
+
+    size = max(1, ctx.settings.batch_size)
+    total = len(todo)
+    ctx.log(
+        ctx.t(
+            "Claude looks at {n} images in batches of {size} ({how})",
+            n=f"{total:,}",
+            size=size,
+            how=ctx.t("subscription") if status.get("subscription") else status.get("method"),
+        )
+    )
+    batches = []
+    for start in range(0, total, size):
+        chunk = []
+        for r in todo[start : start + size]:
+            path = ctx.thumbs / f"{r['id']}_l.jpg"
+            if not path.exists():
+                continue
+            with Image.open(path) as im:
+                chunk.append(VisionItem(r["id"], im.copy(), _hint(r)))
+        if chunk:
+            batches.append(chunk)
+
+    done = [0]
+    errors: list[str] = []
+    ctx.report("vision", 0, total, ctx.t("Claude is looking at the photos…"))
+
+    def on_batch(batch, verdicts, error):
+        if verdicts is None:
+            errors.append(error)
+            ctx.log(ctx.t("Claude batch failed ({err}); those photos keep the local verdict", err=error[:120]))
+        else:
+            ctx.catalog.update_many(
+                [
+                    (
+                        v.id,
+                        {
+                            "ai_category": v.category,
+                            "ai_conf": v.confidence,
+                            "ai_reason": v.reason[:300],
+                            "ai_caption": v.caption[:120],
+                        },
+                    )
+                    for v in verdicts
+                ]
+            )
+        done[0] += len(batch)
+        ctx.report(
+            "vision",
+            done[0],
+            total,
+            ctx.t("Claude is looking at the photos… {done}/{total}", done=f"{done[0]:,}", total=f"{total:,}"),
+        )
+
+    classifier = Classifier(ctx.settings.model, ctx.lang, ctx.settings.concurrency)
+    asyncio.run(classifier.run(batches, on_batch, ctx.cancelled))
+    ctx.check()
+    usage = {"calls": classifier.calls, "equivalent_usd": round(classifier.cost_usd, 3), "errors": len(errors)}
+    ctx.catalog.set_meta("vision_usage", usage)
+    ctx.log(
+        ctx.t(
+            "Claude done: {calls} requests on the subscription, {failed} failed",
+            calls=classifier.calls,
+            failed=len(errors),
+        )
+    )
+    return {"sent": total, **usage}
+
+
+def _hint(r: dict) -> str:
+    bits = [f"file {PurePosixPath(r['rel']).name}"]
+    if r["kind"] == "video":
+        bits.append(f"VIDEO key frame, {r['duration'] or 0:.0f}s")
+    bits.append(f"{r['width']}×{r['height']}")
+    bits.append(f"camera: {r['camera']}" if r["camera"] else "no camera metadata")
+    if r["heur_category"] == "duplicate":
+        bits.append("hint: near-identical burst shot, a sharper copy exists")
+    elif r["heur_category"] not in ("photo", "video"):
+        bits.append(f"local hint: {r['heur_category']} ({r['heur_reason']})")
+    return ", ".join(bits)
+
+
+# --- 6. Organise -----------------------------------------------------------------------------------------------
+
+
+def period_of(iso: str | None, group_by: str) -> str:
+    if not iso:
+        return "unknown"
+    return {"year": iso[:4], "month": iso[:7], "day": iso[:10]}[group_by]
+
+
+def combine(row: dict) -> tuple[str, float, str]:
+    """Final category from the local signals and Claude's verdict."""
+    h_cat, h_conf = row["heur_category"] or "photo", row["heur_conf"] or 0.5
+    a_cat, a_conf = row["ai_category"], row["ai_conf"] or 0.0
+    h_reason, a_reason = row["heur_reason"] or "", row["ai_reason"] or ""
+    if row["kind"] == "video":
+        if a_cat in ("screenshot", "accidental") and a_conf >= 0.8:
+            return a_cat, a_conf, a_reason
+        return ("screenshot", h_conf, h_reason) if h_cat == "screenshot" else ("video", 0.9, a_reason or h_reason)
+    if h_cat == "duplicate" or h_conf >= 0.95:
+        return h_cat, h_conf, h_reason
+    if a_cat:
+        if a_cat == "blurry" and h_cat == "photo" and (row["sharpness"] or 0) > 400:
+            return "photo", 0.6, a_reason  # Claude saw softness, the pixels say it is sharp: let the user decide
+        return a_cat, a_conf, a_reason
+    if h_conf >= 0.5:
+        return h_cat, h_conf, h_reason
+    return "photo", 0.5, h_reason
+
+
+def organise(ctx: Ctx) -> dict:
+    policy = ctx.settings.policy
+    rows = ctx.catalog.query("SELECT * FROM items")
+    updates = []
+    for r in rows:
+        period = period_of(r["taken_at"], ctx.settings.group_by)
+        if r["error"]:
+            updates.append((r["id"], {"period": period, "category": "photo", "auto_decision": "keep"}))
+            continue
+        category, conf, reason = combine(r)
+        decision = policy.get(category, "review")
+        if decision == "delete" and conf < 0.6:
+            decision = "review"
+        updates.append(
+            (
+                r["id"],
+                {
+                    "period": period,
+                    "category": category,
+                    "auto_decision": decision,
+                    "heur_reason": r["heur_reason"] if r["ai_reason"] else (reason or r["heur_reason"]),
+                },
+            )
+        )
+    ctx.catalog.update_many(updates)
+    totals = ctx.catalog.totals()
+    ctx.log(
+        ctx.t(
+            "Proposal: keep {keep}, delete {delete}, check {review} (frees {gb} GB)",
+            keep=f"{totals['keep']:,}",
+            delete=f"{totals['del']:,}",
+            review=f"{totals['review']:,}",
+            gb=f"{totals['delete_bytes'] / 1e9:.2f}",
+        )
+    )
+    return totals
+
+
+# --- 7. Apply -----------------------------------------------------------------------------------------------------
+
+
+def apply(ctx: Ctx, mode: str = "trash", reorganise: bool = False, review_as: str = "keep") -> dict:
+    """Carry out the decisions. `mode`: `trash` moves rejects to `_PhotoSift_Trash/` (undoable), `delete` removes.
+
+    Items still marked "review" are treated as `review_as` (keep by default: nothing is lost by accident).
+    """
+    rows = ctx.catalog.items("error IS NULL AND applied IS NULL")
+    total = len(rows)
+    moved = deleted = organised = 0
+    freed = 0
+    taken_names: set[str] = set()
+    for i, r in enumerate(rows):
+        ctx.check()
+        decision = r["decision"] if r["decision"] != "review" else review_as
+        try:
+            if decision == "delete":
+                if mode == "delete":
+                    ctx.source.remove(r["rel"])
+                    ctx.catalog.update(r["id"], applied="deleted")
+                    deleted += 1
+                else:
+                    dest = _free_name(ctx.source, f"{TRASH_DIR}/{r['rel']}", taken_names)
+                    ctx.source.move(r["rel"], dest)
+                    ctx.catalog.update(r["id"], applied="trashed", applied_rel=dest)
+                    moved += 1
+                freed += r["size"] or 0
+            elif reorganise and r["taken_at"]:
+                t = r["taken_at"]
+                dest = f"{t[:4]}/{t[:4]}-{t[5:7]}/{PurePosixPath(r['rel']).name}"
+                if dest != r["rel"]:
+                    dest = _free_name(ctx.source, dest, taken_names)
+                    ctx.source.move(r["rel"], dest)
+                    ctx.catalog.update(r["id"], applied="moved", applied_rel=dest)
+                    organised += 1
+                else:
+                    ctx.catalog.update(r["id"], applied="kept")
+            else:
+                ctx.catalog.update(r["id"], applied="kept")
+        except OSError as exc:
+            ctx.catalog.update(r["id"], error=f"apply: {exc}"[:300])
+        if i % 20 == 0:
+            ctx.report("apply", i, total, ctx.t("Applying… {done}/{total}", done=f"{i:,}", total=f"{total:,}"))
+    ctx.report("apply", total, total, ctx.t("Done"))
+    touched = {str(PurePosixPath(r["rel"]).parent) for r in rows if str(PurePosixPath(r["rel"]).parent) != "."}
+    ctx.source.prune_empty(touched)
+    result = {"trashed": moved, "deleted": deleted, "reorganised": organised, "freed_bytes": freed, "mode": mode}
+    ctx.catalog.set_meta("applied", result)
+    ctx.log(
+        ctx.t(
+            "Applied: {moved} moved to {trash}, {deleted} deleted, {filed} filed by date, {gb} GB freed",
+            moved=moved,
+            trash=TRASH_DIR,
+            deleted=deleted,
+            filed=organised,
+            gb=f"{freed / 1e9:.2f}",
+        )
+    )
+    return result
+
+
+def _free_name(source: Source, rel: str, taken: set[str]) -> str:
+    path = PurePosixPath(rel)
+    candidate, n = rel, 1
+    while candidate in taken or source.exists(candidate):
+        candidate = str(path.with_name(f"{path.stem} ({n}){path.suffix}"))
+        n += 1
+    taken.add(candidate)
+    return candidate
+
+
+def undo(ctx: Ctx) -> dict:
+    """Put trashed and re-filed files back where they were. Permanently deleted files need the backup."""
+    rows = ctx.catalog.query("SELECT * FROM items WHERE applied IN ('trashed', 'moved') ORDER BY id DESC")
+    restored, failed = 0, 0
+    for r in rows:
+        try:
+            ctx.source.move(r["applied_rel"], r["rel"])
+            ctx.catalog.update(r["id"], applied=None, applied_rel=None)
+            restored += 1
+        except OSError:
+            failed += 1
+    ctx.catalog.query("UPDATE items SET applied=NULL WHERE applied='kept'")
+    ctx.source.prune_empty({str(PurePosixPath(r["applied_rel"]).parent) for r in rows if r["applied_rel"]})
+    ctx.catalog.set_meta("applied", None)
+    ctx.log(
+        ctx.t("Undo: {restored} files restored, {failed} could not be moved back", restored=restored, failed=failed)
+    )
+    return {"restored": restored, "failed": failed}
+
+
+def thumb_bytes(ctx: Ctx, item_id: int, large: bool = False) -> bytes | None:
+    path = ctx.thumbs / (f"{item_id}_l.jpg" if large else f"{item_id}.jpg")
+    if path.exists():
+        return path.read_bytes()
+    return None
+
+
+def image_bytes(img: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return buf.getvalue()

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>PhotoSift</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try { document.documentElement.dataset.theme = localStorage.getItem("ps-theme") || "system"; } catch (e) {}
+  </script>
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"><span></span><span></span><span></span></div>
+  <header class="topbar glass">
+    <a class="brand" href="#/">
+      <img src="/assets/icon.svg" alt="" width="28" height="28">
+      <span>PhotoSift</span>
+    </a>
+    <div class="topbar-right">
+      <span id="claude-chip" class="chip" hidden></span>
+      <div class="seg" id="theme-seg" role="radiogroup" aria-label="Theme"></div>
+      <button class="icon-btn" id="lang-btn" title="Language" aria-label="Language">FR</button>
+    </div>
+  </header>
+  <main id="app" tabindex="-1"></main>
+  <div id="toast" class="toast glass" role="status" aria-live="polite" hidden></div>
+  <script src="/assets/app.js" type="module"></script>
+</body>
+</html>

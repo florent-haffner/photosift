@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageFilter
+from sample_library import chat_screenshot, scene
+
+from photosift import backup
+from photosift.catalog import Catalog
+from photosift.config import JobSettings, SourceSpec
+from photosift.heuristics import analyse, dhash, hamming
+from photosift.i18n import tr
+from photosift.media import MediaInfo, date_from_name, kind_of, read_image
+from photosift.pipeline import combine, period_of
+from photosift.sources import LocalSource
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("IMG_20230514_181530.jpg", datetime(2023, 5, 14, 18, 15, 30)),
+        ("PXL_20240101_000102345.jpg", datetime(2024, 1, 1, 0, 1, 2)),
+        ("IMG-20240105-WA0003.jpg", datetime(2024, 1, 5)),
+        ("Screenshot 2024-03-02 at 10.11.12.png", datetime(2024, 3, 2)),
+        ("Screenshot_2023-12-31-23-59-58.png", datetime(2023, 12, 31, 23, 59, 58)),
+        ("IMG_1234.JPG", None),
+        ("20231399_bad.jpg", None),
+    ],
+)
+def test_date_from_name(name, expected):
+    assert date_from_name(name) == expected
+
+
+def test_kind_of():
+    assert kind_of("a/B.HEIC") == "image"
+    assert kind_of("clip.MOV") == "video"
+    assert kind_of("raw.CR3") == "raw"
+    assert kind_of("notes.txt") is None
+
+
+def test_sharpness_separates_sharp_from_blurry():
+    img = scene(3)
+    info = MediaInfo(camera="Apple iPhone", date_source="exif", fmt="jpeg")
+    sharp = analyse(img, "IMG_1.JPG", info)
+    blurry = analyse(img.filter(ImageFilter.GaussianBlur(8)), "IMG_2.JPG", info)
+    assert sharp.category == "photo"
+    assert blurry.category == "blurry" and blurry.confidence >= 0.85
+    assert sharp.sharpness > 10 * blurry.sharpness
+
+
+def test_screenshot_signals():
+    img = chat_screenshot()
+    named = analyse(img, "Screenshot 2024-01-01.png", MediaInfo(width=1170, height=2532, fmt="png"))
+    assert named.category == "screenshot" and named.confidence >= 0.95
+    by_size = analyse(img, "IMG_4021.PNG", MediaInfo(width=1170, height=2532, fmt="png"))
+    assert by_size.category == "screenshot" and by_size.confidence >= 0.8
+    french = analyse(img, "Capture d'écran 2024.png", MediaInfo(fmt="png"), lang="fr")
+    assert french.reason == "le nom du fichier indique une capture d'écran"
+
+
+def test_uniform_frame_is_accidental():
+    black = Image.new("RGB", (800, 600), (5, 5, 5))
+    sig = analyse(black, "IMG_9.JPG", MediaInfo(camera="x", date_source="exif"))
+    assert sig.category == "accidental"
+
+
+def test_dhash_near_duplicates():
+    a = scene(1)
+    b = a.crop((4, 3, a.width, a.height)).point(lambda v: min(255, int(v * 1.03)))
+    c = scene(2)
+    assert hamming(dhash(a), dhash(b)) <= 6
+    assert hamming(dhash(a), dhash(c)) > 10
+
+
+def test_read_image_exif(library):
+    _, info = read_image((library / "DCIM/100APPLE/IMG_1000.JPG").read_bytes())
+    assert info.date_source == "exif" and info.taken_at == datetime(2023, 7, 14, 10, 0)
+    assert "iPhone" in info.camera
+
+
+def test_combine_rules():
+    base = {"kind": "image", "sharpness": 200, "heur_reason": "h", "ai_reason": "a"}
+    # strong local signal wins
+    assert combine({**base, "heur_category": "screenshot", "heur_conf": 0.97, "ai_category": "photo", "ai_conf": 0.9})[
+        0
+    ] == ("screenshot")
+    # Claude decides when the local signal is weak
+    assert combine(
+        {**base, "heur_category": "photo", "heur_conf": 0.75, "ai_category": "screen_photo", "ai_conf": 0.9}
+    )[0] == ("screen_photo")
+    # Claude calling a very sharp photo blurry is not trusted blindly
+    assert (
+        combine(
+            {
+                **base,
+                "sharpness": 900,
+                "heur_category": "photo",
+                "heur_conf": 0.75,
+                "ai_category": "blurry",
+                "ai_conf": 0.8,
+            }
+        )[0]
+        == "photo"
+    )
+    # duplicates come from the group analysis, which Claude cannot see
+    assert combine({**base, "heur_category": "duplicate", "heur_conf": 0.8, "ai_category": "photo", "ai_conf": 0.9})[
+        0
+    ] == ("duplicate")
+
+
+def test_period_of():
+    assert period_of("2024-05-14T18:00:00", "month") == "2024-05"
+    assert period_of("2024-05-14T18:00:00", "year") == "2024"
+    assert period_of(None, "day") == "unknown"
+
+
+def test_settings_roundtrip_hides_password():
+    s = JobSettings(source=SourceSpec(kind="smb", host="nas", share="photos", username="u", password="secret"))
+    pub = s.public()
+    assert "password" not in pub["source"]
+    again = JobSettings.from_dict(pub)
+    assert again.source.host == "nas" and again.policy["screenshot"] == "delete"
+
+
+def test_local_source_refuses_escapes(library):
+    src = LocalSource(library)
+    with pytest.raises(ValueError):
+        src.open("../outside.txt")
+    assert "notes.txt" in {e.rel for e in src.walk()}
+
+
+def test_prune_empty(tmp_path):
+    (tmp_path / "a/b/c").mkdir(parents=True)
+    (tmp_path / "a/b/c/.DS_Store").write_text("x")
+    (tmp_path / "a/keep.txt").write_text("x")
+    src = LocalSource(tmp_path)
+    src.prune_empty({"a/b/c"})
+    assert not (tmp_path / "a/b").exists() and (tmp_path / "a/keep.txt").exists()
+
+
+@pytest.mark.parametrize("fmt", ["zip", "7z"])
+def test_backup_roundtrip(library, tmp_path, fmt):
+    src = LocalSource(library)
+    entries = list(src.walk())
+    calls = []
+    out = backup.make_backup(src, entries, tmp_path / "bk", fmt, lambda d, t, f: calls.append((d, t)))
+    assert out["files"] == len(entries) and Path(out["path"]).exists()
+    assert calls[-1][0] == calls[-1][1]
+    if fmt == "zip":
+        with zipfile.ZipFile(out["path"]) as zf:
+            assert zf.read("notes.txt") == b"not a photo"
+    assert not list((tmp_path / "bk").glob("*.part"))
+
+
+def test_backup_cancel_leaves_nothing(library, tmp_path):
+    src = LocalSource(library)
+    with pytest.raises(backup.BackupError):
+        backup.make_backup(src, list(src.walk()), tmp_path / "bk", "zip", lambda *a: None, lambda: True)
+    assert not list((tmp_path / "bk").iterdir())
+
+
+def test_backup_checks_space(library, tmp_path, monkeypatch):
+    monkeypatch.setattr(backup.shutil, "disk_usage", lambda p: type("U", (), {"free": 10})())
+    src = LocalSource(library)
+    with pytest.raises(backup.BackupError, match="Not enough free space"):
+        backup.make_backup(src, list(src.walk()), tmp_path / "bk", "zip", lambda *a: None)
+
+
+def test_catalog_decisions(tmp_path):
+    cat = Catalog(tmp_path / "c.sqlite")
+    cat.add_entries([("a.jpg", "image", 10, 0.0), ("b.jpg", "image", 20, 0.0)])
+    ids = [r["id"] for r in cat.items()]
+    cat.update_many([(ids[0], {"auto_decision": "delete", "period": "2024-01"}), (ids[1], {"auto_decision": "keep"})])
+    assert cat.totals()["del"] == 1
+    cat.set_user_decision([ids[0]], "keep")
+    assert cat.totals()["keep"] == 2 and cat.totals()["delete_bytes"] == 0
+    cat.set_user_decision([ids[0]], None)
+    assert cat.item(ids[0])["decision"] == "delete"
+
+
+def test_i18n_falls_back_to_english():
+    assert tr("de", "low sharpness ({s})", s=3) == "low sharpness (3)"
+    assert tr("fr", "low sharpness ({s})", s=3) == "netteté faible (3)"

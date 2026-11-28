@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Local data
+sample-library/
+*.zip
+*.7z
+.env
+.env.*
+.DS_Store
