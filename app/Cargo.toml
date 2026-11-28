@@ -1,0 +1,29 @@
+[package]
+name = "photosift-app"
+description = "PhotoSift desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "photosift-app"
+path = "src/main.rs"
+
+[features]
+default = ["siglip"]
+siglip = ["photosift-core/siglip"]
+cuda = ["photosift-core/cuda"]
+directml = ["photosift-core/directml"]
+heif = ["photosift-core/heif"]
+# Tauri's own flag: the CLI enables it for `tauri build` (assets embedded, no dev server).
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+photosift-core = { workspace = true, default-features = false }
+anyhow.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }

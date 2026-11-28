@@ -1,18 +1,19 @@
-# Python
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-.ruff_cache/
-dist/
+# Rust
+target/
+app/gen/
 
 # Local data
+samples/
 sample-library/
 *.zip
 *.7z
 .env
 .env.*
 .DS_Store
+
+# Python dev tools (scripts/)
+__pycache__/
+.venv/
 
 # Local notes, not versioned
 docs/notes/

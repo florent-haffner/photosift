@@ -1,0 +1,55 @@
+[package]
+name = "photosift-core"
+description = "Photo library maintenance: backup, analysis, Claude and local GPU sorting, review and apply"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["siglip"]
+# Local pre-sorting with SigLIP through ONNX Runtime (CoreML on macOS, CUDA / DirectML elsewhere).
+siglip = ["dep:ort"]
+cuda = ["siglip", "ort/cuda"]
+directml = ["siglip", "ort/directml"]
+# HEIC decoding through libheif on Linux and Windows (macOS uses ImageIO).
+heif = ["dep:libheif-rs"]
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+fast_image_resize = { version = "5", features = ["image"] }
+fastrand = "2"
+form_urlencoded = "1"
+half = "2"
+fs4 = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "gif", "webp", "bmp", "tiff", "jpeg"] }
+include_dir = "0.7"
+jpeg-decoder = "0.3"
+jpeg-encoder = "0.6"
+kamadak-exif = "0.6"
+memchr = "2"
+ndarray = { version = "0.16", features = ["matrixmultiply-threading"] }
+rayon = "1"
+regex = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sevenz-rust2 = { version = "0.13", default-features = false, features = ["compress", "util"] }
+sha1 = "0.10"
+tiny_http = "0.12"
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+walkdir = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+ort = { version = "=2.0.0-rc.15", optional = true, features = ["coreml"] }
+libheif-rs = { version = "1", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-graphics = "0.24"
+foreign-types = "0.5"
+
+[dev-dependencies]
+tempfile = "3"

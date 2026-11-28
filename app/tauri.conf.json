@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PhotoSift",
+  "mainBinaryName": "PhotoSift",
+  "identifier": "app.photosift.desktop",
+  "build": {
+    "frontendDist": "../web"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "msi", "deb", "appimage"],
+    "category": "Photography",
+    "shortDescription": "Tidy up years of photos",
+    "longDescription": "PhotoSift backs up a photo library, sorts it by date and sets aside screenshots, photos of screens, blurry and accidental shots, with Claude and a local GPU model. You review everything before anything moves.",
+    "copyright": "MIT",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "13.4" },
+    "linux": { "deb": { "depends": ["ffmpeg", "libheif-examples"] } }
+  }
+}

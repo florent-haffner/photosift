@@ -1,42 +1,49 @@
 # Architecture de PhotoSift
 
-PhotoSift est une application locale. Un serveur Python (FastAPI) et une interface web statique tournent sur la même
-machine que les photos. Le serveur pilote un workflow LangGraph qui sauvegarde, analyse, fait juger les photos par un
-modèle local puis par Claude, et met en pause pour la revue avant tout changement.
+PhotoSift est une application de bureau locale écrite en Rust (macOS, Windows, Linux). Un cœur Rust sauvegarde,
+analyse, fait juger les photos par un modèle d'images local sur le GPU puis par Claude, et s'arrête pour la revue avant
+tout changement. L'interface est une page web (HTML, CSS, JS sans build) affichée dans une fenêtre native Tauri.
+
+La version 0.2 (Python, LangGraph, Agent SDK) reste disponible sous le tag `v0.2.0`.
 
 ## Vue d'ensemble
 
 ```mermaid
 flowchart LR
-  subgraph Navigateur
-    UI[App web statique<br/>web/index.html, app.js, app.css]
+  subgraph "Fenêtre (Tauri : WebKit / WebView2 / WebKitGTK)"
+    UI[web/index.html, app.js, app.css]
   end
-  subgraph "Serveur local (127.0.0.1)"
-    API[server.py<br/>FastAPI]
-    JOBS[jobs.py<br/>threads, progression, reprise]
-    GRAPH[graph.py<br/>LangGraph]
-    PIPE[pipeline.py<br/>contenu des étapes]
+  subgraph "Cœur Rust (crates/photosift-core)"
+    SRV[server.rs<br/>HTTP 127.0.0.1, clé de session]
+    API[api.rs<br/>routes JSON, fichiers]
+    JOBS[jobs.rs<br/>threads, étapes, reprise]
+    PIPE[pipeline.rs<br/>contenu des étapes]
     CAT[(catalog.sqlite<br/>par tri)]
     LIB[(library.sqlite<br/>par photothèque)]
-    CKPT[(checkpoints.sqlite)]
   end
-  SRC[(Photothèque<br/>locale, montée ou SMB)]
+  SRC[(Photothèque<br/>locale ou montée)]
   BK[(Archives<br/>.zip / .7z)]
-  GPU[[SigLIP<br/>CUDA / MPS / CPU]]
-  OLL[[Ollama<br/>VLM local]]
-  CLA[[Claude Code CLI<br/>abonnement claude.ai]]
+  GPU[[SigLIP ONNX<br/>DirectML / CUDA / CPU]]
+  OLL[[Ollama<br/>Qwen, VLM local]]
+  CLA[[CLI claude<br/>abonnement claude.ai]]
 
-  UI <-->|JSON + vignettes| API
-  API --> JOBS --> GRAPH --> PIPE
-  GRAPH <--> CKPT
+  UI <-->|JSON + vignettes| SRV --> API --> JOBS --> PIPE
   PIPE <--> CAT
   PIPE <--> LIB
-  PIPE <-->|sources.py| SRC
-  PIPE -->|backup.py| BK
-  PIPE -->|prefilter.py| GPU
-  PIPE -->|prefilter.py| OLL
-  PIPE -->|vision.py, Agent SDK| CLA
+  PIPE <-->|sources.rs| SRC
+  PIPE -->|backup.rs| BK
+  PIPE -->|prefilter.rs, ort| GPU
+  PIPE -->|prefilter.rs, HTTP| OLL
+  PIPE -->|vision.rs, stream-json| CLA
 ```
+
+| Crate / dossier | Rôle |
+|---|---|
+| `crates/photosift-core` | Tout le métier : sources, médias, RAW, heuristiques, catalogue, mémoire, sauvegarde, pré-tri, Claude, étapes, tris, API, serveur |
+| `app/` | L'application de bureau : démarre le serveur du cœur sur un port libre et ouvre une fenêtre dessus (une trentaine de lignes) |
+| `crates/photosift-cli` | `photosift` en ligne de commande : `serve` (interface dans un navigateur), `status`, `model`, `scan`, `calibrate` |
+| `web/` | L'interface, embarquée dans le binaire à la compilation (`include_dir`) |
+| `models/siglip_classes.json` | Les embeddings de texte des catégories (zero-shot), calculés une fois par `scripts/siglip_classes.py` |
 
 ## Le workflow
 
@@ -44,132 +51,117 @@ flowchart LR
 flowchart LR
   B[backup] --> E[explore] --> A[analyse] --> D[duplicates] --> P[prefilter] --> V[vision] --> O[organise] --> R{{review ⏸}}
   R -->|appliquer| AP[apply]
-  R -->|abandon| END((fin))
+  AP -->|annuler| U[undo]
 ```
 
-| Étape | Module | Ce qu'elle fait | Écrit dans |
+| Étape | Fonction | Ce qu'elle fait | Écrit dans |
 |---|---|---|---|
-| `backup` | `pipeline.inventory`, `pipeline.run_backup`, `backup.py` | Inventaire de tous les fichiers. Archive complète (`zip` stocké, `7z` LZMA rapide) vérifiée avant de continuer, ou différée (`changes`) jusqu'à l'application | `files`, meta `inventory`, `backup` |
-| `explore` | `pipeline.explore` | Repère l'organisation (dossiers par année, pellicule, WhatsApp…), enregistre les médias, lie les paires RAW + JPEG et les Live Photos | `items`, meta `structure` |
-| `analyse` | `pipeline.analyse_one`, `media.py`, `raw.py`, `heuristics.py` | Date (EXIF, vidéo, nom, fichier), aperçus 360 et 1 280 px, netteté, captures, images uniformes, fichiers inutiles, dHash. Un thread par cœur. Les photos déjà connues sont reprises de la mémoire | `items`, `thumbs/` |
-| `duplicates` | `pipeline.find_duplicates` | Copies exactes (SHA-1) et rafales (dHash à 15 min près) ; garde la meilleure version | `items.dup_group` |
-| `prefilter` | `prefilter.py`, `pipeline.run_prefilter` | Cascade locale : SigLIP sur GPU, puis VLM Ollama facultatif ; ne tranche que ce que ses règles autorisent | `items.ai_*` (source locale), embeddings dans la mémoire |
-| `vision` | `vision.py` | Claude par lots de 8 images, sortie JSON imposée par schéma, 3 lots en parallèle | `items.ai_*` (source `claude`) |
-| `organise` | `pipeline.combine`, `pipeline.organise` | Catégorie finale (signaux locaux + verdict), décision selon la politique, période, sort des paires ; sauvegarde dans la mémoire | `items.category`, `auto_decision` |
-| `review` | `graph.node_review` | `interrupt()` : le graphe s'arrête. L'utilisateur modifie `user_decision` via l'API | `items.user_decision` |
-| `apply` | `pipeline.apply`, `pipeline.undo` | Sauvegarde ciblée si demandée, corbeille `_PhotoSift_Trash/` ou suppression, rangement Année/Mois facultatif, nettoyage des dossiers vides ; annulable | `items.applied` |
+| `backup` | `pipeline::inventory`, `run_backup`, `backup.rs` | Inventaire. Archive complète (`zip` stocké, `7z` LZMA2 rapide) relue et vérifiée avant de continuer, ou différée (`changes`) jusqu'à l'application | `files`, meta `inventory`, `backup` |
+| `explore` | `pipeline::explore` | Organisation (dossiers par année, pellicule, WhatsApp…), médias, paires RAW + JPEG et Live Photos | `items`, meta `structure` |
+| `analyse` | `pipeline::analyse_one`, `media.rs`, `raw.rs`, `heuristics.rs` | Date (EXIF, vidéo, nom, fichier), aperçus 360 et 1 280 px, netteté, captures, images uniformes, fichiers inutiles, dHash. Rayon : un thread par cœur. Les photos déjà connues sont reprises de la mémoire | `items`, `thumbs/` |
+| `duplicates` | `pipeline::find_duplicates` | Copies exactes (SHA-1) et rafales (dHash à 15 min près) ; garde la meilleure version, l'original plutôt qu'une copie | `items.dup_group` |
+| `prefilter` | `prefilter.rs`, `pipeline::run_prefilter` | SigLIP sur le GPU, puis VLM Ollama facultatif ; ne tranche que « photo ordinaire » et « capture évidente » | `items.ai_*` (source locale), embeddings dans la mémoire |
+| `vision` | `vision.rs` | Claude par lots de 8 images, réponse JSON imposée par schéma, 3 lots en parallèle | `items.ai_*` (source `claude`) |
+| `organise` | `pipeline::combine`, `organise` | Catégorie finale, décision selon la politique, période, sort des paires ; sauvegarde dans la mémoire | `items.category`, `auto_decision` |
+| `review` | `jobs.rs` | Le tri s'arrête au statut `review` ; l'utilisateur modifie `user_decision` via l'API | `items.user_decision` |
+| `apply` / `undo` | `pipeline::apply`, `undo` | Sauvegarde ciblée si demandée, corbeille `_PhotoSift_Trash/` ou suppression, rangement Année/Mois facultatif, nettoyage des dossiers vides ; annulable | `items.applied` |
 
-Chaque étape est **idempotente** : elle reprend là où elle s'est arrêtée grâce au catalogue (`analysed=0`, verdicts
-déjà présents…). Un tri interrompu (arrêt, plantage, redémarrage) reprend à l'étape en cours.
+**Reprise.** `jobs.rs` exécute les étapes dans l'ordre et note chacune dans `job.json` (`finished_steps`) dès
+qu'elle se termine. Chaque étape est idempotente sur le catalogue (`analysed=0`, verdicts déjà présents…). Un tri
+arrêté, interrompu par la fermeture de l'app ou en erreur reprend donc à l'étape en cours. C'est ce que faisait
+LangGraph dans la version 0.2, ici sans dépendance.
 
 ## Données
 
 ```
 ~/Library/Application Support/PhotoSift/     (Linux : ~/.local/share/photosift, Windows : %LOCALAPPDATA%\PhotoSift,
-├── checkpoints.sqlite                         ou $PHOTOSIFT_HOME)
-├── jobs/<id>/                     un tri
-│   ├── job.json                   statut, réglages (sans mot de passe), journal
+├── jobs/<id>/                     un tri          ou $PHOTOSIFT_HOME)
+│   ├── job.json                   statut, réglages, étapes terminées, journal
 │   ├── catalog.sqlite             items, files, meta
 │   ├── thumbs/<item>.jpg, <item>_l.jpg
 │   └── error.log
-└── libraries/<hash du chemin>/    une photothèque, conservée d'un tri à l'autre
-    ├── library.sqlite             analyses, verdicts, choix « garder », embeddings, tête du pré-tri
-    └── thumbs/<sha1>.jpg
+├── libraries/<hash du chemin>/    une photothèque, conservée d'un tri à l'autre
+│   ├── library.sqlite             analyses, verdicts, choix « garder », embeddings (f16), tête du pré-tri
+│   └── thumbs/<sha1>.jpg
+└── models/siglip-base-patch16-224/vision_model.onnx   (téléchargé à la demande, 372 Mo)
 ```
 
-- **Catalogue d'un tri** (`catalog.py`). La table `items` porte une ligne par média : signaux locaux (`heur_*`),
-  verdict (`ai_*`, `verdict_source` = `claude`, `local` ou `local_vlm`), avis du pré-tri (`local_*`), catégorie,
-  décision automatique et décision de l'utilisateur. La décision effective est
-  `COALESCE(user_decision, auto_decision)`. L'état LangGraph ne contient que des compteurs, si bien que 100 000 photos
-  ne sont jamais sérialisées dans un checkpoint.
-- **Mémoire d'une photothèque** (`library.py`). Les analyses sont retrouvées par nom + taille + date de
-  modification, ce qui survit au rangement Année/Mois. Les verdicts, les choix « garder » et les embeddings sont
-  retrouvés par empreinte SHA-1, ce qui survit aux déplacements et renommages.
-- **Paires** : `items.companion_of`. Un RAW suit sa photo dans les deux sens. La vidéo d'une Live Photo suit sa photo,
-  mais une décision prise sur la vidéo ne touche jamais la photo.
+- **Catalogue d'un tri** (`catalog.rs`). Une ligne par média : signaux locaux (`heur_*`), verdict (`ai_*`,
+  `verdict_source` = `claude`, `local` ou `local_vlm`), avis du pré-tri (`local_*`), catégorie, décision
+  automatique et décision de l'utilisateur. La décision effective est `COALESCE(user_decision, auto_decision)`.
+  Même schéma que la version Python.
+- **Mémoire d'une photothèque** (`library.rs`). Les analyses sont retrouvées par nom + taille + date de
+  modification (ce qui survit au rangement Année/Mois) ; verdicts, choix « garder » et embeddings par SHA-1 (ce qui
+  survit aux déplacements et renommages).
+- **Paires** : `items.companion_of`. Un RAW suit sa photo dans les deux sens. La vidéo d'une Live Photo suit sa
+  photo, mais une décision prise sur la vidéo ne touche jamais la photo.
 
 ## Intégrations externes
 
 | Intégration | Comment | Pourquoi ainsi |
 |---|---|---|
-| **Claude** | `claude-agent-sdk` lance le CLI Claude Code fourni avec le SDK : `--input-format/--output-format stream-json`, `--json-schema`, aucun outil, aucun réglage utilisateur chargé, `ANTHROPIC_API_KEY` retirée | Utilise l'abonnement claude.ai (`photosift login`), sans clé API |
-| **SigLIP** | `open_clip`, `ViT-B-16-SigLIP` (WebLI), CUDA en fp16, sinon MPS ou CPU. Extra `gpu` facultatif | Embeddings rapides (145 images/s mesurées sur M5 Pro) |
-| **VLM local** | API HTTP d'Ollama (`/api/generate`, images en base64, température 0) | Utilise les modèles déjà installés (Qwen, Gemma) |
-| **RAW** | `rawpy` (LibRaw) pour l'aperçu ; lecteur maison TIFF / CR3 pour les métadonnées | LibRaw n'expose pas le boîtier ; voir `raw.py` |
-| **HEIC** | `pillow-heif` (libheif) | |
-| **Vidéo** | `ffprobe` / `ffmpeg` en sous-processus, vignettes Synology `@eaDir` en secours | |
-| **SMB direct** | `smbprotocol` (`smbclient`) | Pour les partages non montés ; NFS, AFP et SMB montés passent par le système de fichiers |
+| **Claude** | `vision.rs` lance `claude -p --input-format stream-json --output-format stream-json --json-schema …` : un message avec les images en base64 (640 px), sans outils, sans réglages ni `CLAUDE.md`, sans MCP, sans session enregistrée, `ANTHROPIC_API_KEY` retirée | Utilise l'abonnement claude.ai du CLI déjà connecté ; pas de clé API ni de SDK. Le format de sortie est couvert par un test |
+| **SigLIP** | `ort` (ONNX Runtime 1.31) sur l'encodeur d'images `Xenova/siglip-base-patch16-224` en fp32 ; DirectML sur Windows, CUDA sur Linux (fonctionnalité `cuda`), sinon tous les cœurs du CPU. Sur macOS, CoreML refuse ce modèle (formats MLProgram et NeuralNetwork essayés) : CPU, 42 images/s sur M5 Pro ; `PHOTOSIFT_COREML=on` le retente. Un accélérateur qui échoue retombe sur le CPU. Les embeddings de texte sont précalculés | Pas de PyTorch ni de tokenizer à embarquer ; même résultat que le modèle de référence (test `siglip_matches_the_reference_model`). La version int8 (55 images/s) s'en écarte trop (cosinus 0,90) |
+| **VLM local** | API HTTP d'Ollama (`/api/generate`, image en base64, température 0), par exemple `qwen3.6:27b` | Utilise les modèles déjà installés |
+| **JPEG** | `jpeg-decoder` avec réduction DCT (1/2, 1/4, 1/8) jusqu'à 1 280 px, `fast_image_resize` (SIMD), `jpeg-encoder` | Le décodage réduit évite de décompresser 12 Mpx pour en garder 1,6 |
+| **HEIC / AVIF** | macOS : ImageIO (décodeur matériel). Linux : `heif-dec` / `heif-convert` (paquet libheif-examples), ou libheif liée avec la fonctionnalité `heif`. Windows et secours : ffmpeg | libheif ≥ 1.18, exigée par `libheif-rs`, n'est pas encore dans les distributions courantes |
+| **RAW** | Lecteur maison : métadonnées TIFF et boîtes ISO-BMFF du CR3, plus grand JPEG intégré (SOF0 à SOF2) ; ImageIO en secours sur macOS | Aucune bibliothèque C à embarquer ; voir `raw.rs` |
+| **EXIF** | `kamadak-exif` (JPEG, HEIF, PNG, WebP, TIFF) | Rust pur |
+| **Vidéo** | `ffprobe` / `ffmpeg` en sous-processus ; vignettes Synology `@eaDir` en secours | |
+| **Partages réseau** | Montés par le système : « Se connecter » lance `open smb://…` (macOS) ou `gio mount` (Linux) ; chemin UNC direct sous Windows | Le système garde le mot de passe dans son trousseau ; PhotoSift ne le voit jamais |
+| **Programmes externes** | `tools.rs` les cherche dans le PATH, dans les dossiers d'installation courants, puis via le shell de connexion | Une app lancée depuis le Finder n'hérite pas du PATH du terminal |
 
 ## Interface et API
 
-L'interface est en HTML, CSS et JS sans étape de build : un routeur par `#hash`, i18n FR/EN, thèmes clair, sombre et
-système. Elle n'interroge le serveur que pendant qu'un tri travaille.
+L'interface est en HTML, CSS et JS sans étape de build : routeur par `#hash`, i18n FR/EN, thèmes clair, sombre et
+système. Palette : gris anthracite et lumières chaudes (orange, rouge corail, violet). Elle n'interroge le cœur que
+pendant qu'un tri travaille.
 
 | Route | Rôle |
 |---|---|
-| `GET /api/system` | Version, Claude connecté, ffmpeg, GPU et modèles Ollama, politique par défaut |
-| `GET /api/places`, `GET /api/browse` | Sélecteur de dossiers : emplacements, disques, partages montés |
+| `GET /api/system` | Version, Claude connecté, ffmpeg, HEIC, modèle local et GPU, modèles Ollama, politique par défaut |
+| `GET /api/places`, `GET /api/browse`, `POST /api/mount` | Sélecteur de dossiers ; montage d'un partage SMB par le système |
+| `GET/POST /api/models/siglip` | État et téléchargement du modèle local |
 | `GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}` | Lister, créer, suivre, retirer un tri |
-| `POST /api/jobs/{id}/cancel`, `resume`, `unlock` | Arrêter, reprendre, redonner un mot de passe SMB |
+| `POST /api/jobs/{id}/cancel`, `resume` | Arrêter, reprendre |
 | `GET /api/jobs/{id}/periods`, `items` | Revue : compteurs par période, éléments paginés par onglet |
 | `POST /api/jobs/{id}/decisions` | Garder ou supprimer des éléments, ou une période entière |
 | `POST /api/jobs/{id}/apply`, `undo` | Appliquer (corbeille ou suppression), annuler |
-| `GET /api/jobs/{id}/thumb/{item}`, `original/{item}` | Vignettes, original |
+| `GET /api/jobs/{id}/thumb/{item}`, `original/{item}`, `POST …/open/{item}` | Vignettes, original, ouverture dans l'app du système |
 
-**Sécurité** : le serveur n'écoute que sur 127.0.0.1. Il refuse tout autre en-tête `Host` (protection contre le
-DNS rebinding) et exige un en-tête `X-PhotoSift` sur toute écriture (protection contre les requêtes inter-sites). Le
-mot de passe SMB reste en mémoire et n'est jamais écrit sur le disque.
+**Sécurité.** Le serveur n'écoute que sur 127.0.0.1, sur un port libre tiré au démarrage. La fenêtre l'ouvre avec
+une clé de session aléatoire, échangée contre un cookie `HttpOnly; SameSite=Strict` : sans lui, l'API répond 403. Il
+refuse tout autre en-tête `Host` (DNS rebinding) et exige un en-tête `X-PhotoSift` sur toute écriture (requêtes
+inter-sites). Claude ne reçoit que des vignettes de 640 px et les noms de fichiers.
 
 ## Concurrence
 
-- **Un thread par tri** exécute le graphe. L'interface interroge `GET /api/jobs/{id}` pendant qu'il travaille.
-- **Analyse** : un `ThreadPoolExecutor` d'autant de threads que de cœurs (32 au plus). Le décodage se fait en C
-  (libjpeg-turbo, libheif, LibRaw, numpy) qui libère le GIL : 18 threads valent 18 processus (mesuré).
-- **Claude** : `asyncio` avec un sémaphore (3 requêtes simultanées par défaut).
-- **GPU** : un seul modèle SigLIP par processus, partagé entre les tris ; lots de 128 images.
-- **SQLite** en mode WAL, avec un verrou par connexion.
-
-## Rôle de LangGraph et couplage
-
-| Ce que LangGraph fournit ici | Où |
-|---|---|
-| Un graphe de 9 nœuds, linéaire avec une bifurcation après la revue | `graph.build` |
-| La pause pour la revue : `interrupt()`, puis `Command(resume=…)` | `graph.node_review`, `jobs.apply` |
-| Le checkpoint SQLite par tri : reprise à l'étape en cours | `graph.sqlite_checkpointer`, `jobs.JobManager` |
-| Le flux des étapes terminées (`stream_mode="updates"`) | `jobs._worker` |
-
-Le couplage est limité à **2 fichiers et une dizaine d'appels**. Les étapes elles-mêmes (`pipeline.py`) sont des
-fonctions Python ordinaires qui ne connaissent pas LangGraph. Leur reprise repose sur le catalogue, pas sur l'état
-du graphe. Remplacer LangGraph par une machine à états maison toucherait donc `graph.py` et `jobs.py` seulement.
-
-Coût mesuré : environ 40 paquets transitifs (langchain-core, langsmith, pydantic…) et environ 1 s d'import au
-démarrage. Ses atouts serviraient vraiment si le workflow devenait agentique : branches parallèles, sous-graphes,
-plusieurs pauses humaines, retour arrière.
+- **Un thread par tri** exécute les étapes ; l'interface interroge `GET /api/jobs/{id}` pendant qu'il travaille.
+- **Analyse** : Rayon, un thread par cœur ; les résultats remontent par un canal et sont écrits par lots.
+- **Claude** : N threads (3 par défaut) se partagent la file des lots ; chaque lot est un processus `claude`.
+  Nouvelle tentative avec attente exponentielle ; arrêt net si la connexion au compte manque.
+- **GPU** : une session ONNX par processus, partagée entre les tris ; lots de 32 images.
+- **SQLite** (`rusqlite`, SQLite embarqué) en mode WAL, une connexion protégée par un mutex.
 
 ## Étendre
 
-- **Nouvelle catégorie** :
-  - `config.CATEGORIES` et `DEFAULT_POLICY` ;
-  - la consigne et le schéma dans `vision.py` si Claude doit la reconnaître ;
-  - `prefilter.CLASSES` et `PROMPTS` si le pré-tri doit la connaître ;
-  - les libellés dans `web/app.js` ;
-  - les raisons dans `i18n.py`.
-- **Nouveau signal local** : `heuristics.analyse` ou `pipeline.analyse_one`, puis la règle de priorité dans
-  `pipeline.combine`.
-- **Nouvelle étape** : une fonction dans `pipeline.py`, un nœud et une arête dans `graph.py`, une entrée dans
-  `graph.STEPS` et dans `STEPS` de `web/app.js`.
-- **Nouvelle source** (WebDAV, Synology Photos…) : une classe qui respecte le protocole `sources.Source`.
+- **Nouvelle catégorie** : `config::CATEGORIES` et `default_policy` ; la consigne de `vision.rs` ; `prefilter::CLASSES`
+  et les descriptions de `scripts/siglip_classes.py` (puis relancer le script) ; les libellés de `web/app.js` ; les
+  raisons dans `i18n.rs`.
+- **Nouveau signal local** : `heuristics::analyse` ou `pipeline::analyse_one`, puis la priorité dans
+  `pipeline::combine`.
+- **Nouvelle étape** : une fonction dans `pipeline.rs`, une entrée dans `pipeline::STEPS` et dans le `match` de
+  `jobs.rs`, et dans `STEPS` de `web/app.js`.
+- **Nouvelle source** (WebDAV, Synology Photos…) : aujourd'hui `sources::Source` est un dossier ; en faire un trait
+  avec `walk`, `read`, `move_to`, `remove`.
 
-## Tests
+## Tests et outils
 
 | Commande | Couvre |
 |---|---|
-| `make check` | ruff (lint et format) et pytest : unitaires, workflow complet avec un faux Claude, API, cascade de pré-tri avec un faux modèle. Ni réseau, ni GPU, ni Claude |
-| `make test-claude` | Verdicts réels de Claude sur 5 cas difficiles (1 requête) |
-| `make test-gpu` | Le vrai SigLIP sur GPU |
-| `make calibrate DIR=…` | Mesure du pré-tri face à Claude sur une vraie photothèque (ne modifie rien) |
-| `scripts/screenshots.py` | Captures du README : démo, vrai tri, Chrome piloté par Playwright |
-
-La bibliothèque de test (`tests/sample_library.py`) est synthétique. Elle contient des photos d'exemple de macOS, des
-captures générées, une photo d'écran avec moiré, des RAW à la structure fidèle, des Live Photos et des vidéos. Elle
-liste la catégorie attendue de chaque fichier dans `expected.json`.
+| `make check` | `cargo fmt`, clippy sans avertissement (avec et sans le modèle local), tests : unitaires, tri complet sur une photothèque synthétique avec un faux Claude (sauvegarde, revue par l'API, corbeille, rangement, annulation, mémoire), reprise après arrêt, protection HTTP. Ni réseau, ni GPU, ni Claude |
+| `make test-gpu` | Le vrai SigLIP sur le GPU de la machine, comparé au modèle de référence |
+| `make calibrate DIR=…` | Pré-tri face à Claude sur un échantillon d'une vraie photothèque (ne modifie rien) |
+| `make samples` | Une photothèque de test libre de droits (Wikimedia Commons, raw.pixls.us) dans `samples/` |
+| CI (`.github/workflows/ci.yml`) | Les mêmes vérifications et les installateurs sur macOS, Linux et Windows, gardés comme artefacts |
+| Release (`release.yml`) | Au tag `vX.Y.Z` : `.dmg`, `.msi` et `.exe`, `.deb` et AppImage dans la release GitHub |

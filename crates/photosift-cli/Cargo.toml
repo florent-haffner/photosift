@@ -1,0 +1,24 @@
+[package]
+name = "photosift-cli"
+description = "PhotoSift on the command line: serve the interface in a browser, scan, calibrate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "photosift"
+path = "src/main.rs"
+
+[features]
+default = ["siglip"]
+siglip = ["photosift-core/siglip"]
+cuda = ["photosift-core/cuda"]
+directml = ["photosift-core/directml"]
+heif = ["photosift-core/heif"]
+
+[dependencies]
+photosift-core = { workspace = true, default-features = false }
+anyhow.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
