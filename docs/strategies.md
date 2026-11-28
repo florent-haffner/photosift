@@ -54,6 +54,37 @@ l'application reste annulable.
 
 Pour 100 000 photos, le poste dominant reste Claude : environ 8 h en mode « chaque photo ».
 
+## 2 bis. Pré-tri local sur GPU (novembre 2026)
+
+Le but est d'envoyer à Claude seulement les photos douteuses. C'est une cascade aux règles explicites :
+
+| Niveau | Outil | Ce qu'il a le droit de décider seul |
+|---|---|---|
+| 1 | **SigLIP** (`ViT-B-16-SigLIP`, ~0,8 Go) sur GPU : CUDA, Apple MPS, sinon CPU | « Photo ordinaire → garder » et « capture d'écran », au-delà d'un seuil, et seulement pour les photos que l'analyse locale n'a pas déjà signalées (floue, ratée, doublon, fichier inutile…) |
+| 2 | **VLM local** via Ollama, facultatif (ex. Qwen 3.6 27B sur le Mac) | Une catégorie, seulement si elle **concorde** avec la meilleure hypothèse du niveau 1 |
+| 3 | **Claude** | Tout le reste, et c'est lui qui fournit les verdicts d'apprentissage |
+
+- **Apprentissage** : dès qu'une photothèque a au moins 150 verdicts de Claude, une régression logistique apprise sur
+  leurs embeddings remplace le zéro-shot. Ses seuils sont recalibrés en validation croisée pour atteindre 99 %
+  d'accord avec Claude ; si ce n'est pas atteignable, le niveau 1 ne décide plus rien seul. Seuls les verdicts de
+  Claude servent à l'entraînement, jamais les décisions locales.
+- **Cache** : les embeddings sont gardés par empreinte dans la mémoire de la photothèque.
+- **Visibilité** : la revue indique « Pré-tri local » au lieu de « Claude » pour les verdicts locaux.
+- **Calibration** : `make calibrate DIR=… N=1500`. La commande ne modifie rien. Elle fait juger un échantillon
+  par Claude, puis compare le zéro-shot et la tête apprise : part décidée seule, accord avec Claude, seuils.
+
+Mesures sur le M5 Pro :
+
+| | Résultat |
+|---|---|
+| SigLIP, débit GPU (MPS, fp32) | 145 images/s (100 000 en environ 12 min) |
+| SigLIP zéro-shot, 61 images (démo + photos d'exemple macOS) | 21 justes sur 61 : captures, photo d'écran, ticket et mème justes ; photos ordinaires souvent prises pour des photos d'écran. **Aucune n'atteint le seuil pour décider seule**, donc pas de risque, mais pas de gain non plus sans apprentissage |
+| Qwen 3.6 27B (Ollama), par image | 0,8 à 1 s (environ 28 h pour 100 000 : trop lent comme premier filtre, utile en niveau 2) |
+| Cascade complète sur la démo, avec Qwen | 7 des 22 photos examinables tranchées en local, toutes correctement ; le reste est passé par Claude |
+
+**Reste à faire** : calibrer sur une vraie photothèque, car les photos synthétiques ne suffisent pas pour fixer les
+seuils. C'est cette mesure qui dira combien d'appels Claude le pré-tri économise réellement.
+
 ## 3. À explorer
 
 Classées par intérêt estimé. Les gains sont des ordres de grandeur ; une page de diagnostic (point 1) les mesurerait
@@ -62,10 +93,10 @@ sur une vraie photothèque.
 | # | Piste | Gain | Risque | Effort | Notes |
 |---|---|---|---|---|---|
 | 1 | **Diagnostic sans modification** : Go et nombre de fichiers récupérables par stratégie, avant d'activer quoi que ce soit | Aide à décider | Nul | Moyen | Premier écran naturel d'une console d'admin |
-| 2 | **Doublons recompressés partout** : empreintes perceptuelles indexées sur toute la photothèque, sans fenêtre de temps, confirmées par une 2ᵉ mesure ; dossiers WhatsApp « Sent » en priorité | Élevé | Faible | Moyen | Plus gros trou actuel : les copies WhatsApp ou exportées n'ont plus ni la même empreinte ni l'EXIF |
+| 2 | **Doublons recompressés partout** : empreintes perceptuelles indexées sur toute la photothèque, sans fenêtre de temps, confirmées par une 2ᵉ mesure ; dossiers WhatsApp « Sent » en priorité | Élevé | Faible | Faible à moyen : les embeddings SigLIP sont déjà calculés et mis en cache | Plus gros trou actuel : les copies WhatsApp ou exportées n'ont plus ni la même empreinte ni l'EXIF |
 | 3 | **Rafales jugées par Claude** : les photos d'un même moment envoyées ensemble, Claude garde la ou les meilleures (yeux, bougé, cadrage) | Élevé | Moyen | Moyen | Toujours « à vérifier » |
 | 4 | **Ré-encodage vidéo HEVC / AV1** | Le plus gros gain en octets (souvent 40 à 50 % sur les vidéos) | Moyen : qualité, date de création à préserver | Moyen | En option, original gardé jusqu'à validation |
-| 5 | **Tri local sur GPU avant Claude** (2080 Ti, M5 Pro) : petit modèle de vision ou embeddings CLIP, seuls les cas douteux partent chez Claude | Divise le temps Claude | Faible | Moyen | Le plus grand levier de vitesse globale |
+| 5 | ~~Tri local sur GPU avant Claude~~ | | | | **En place** (section 2 bis), calibration sur vraie photothèque à faire |
 | 6 | **HEIC plus rapide** : vignette intégrée au fichier pour les aperçus, décodage matériel (ImageIO sur macOS) | Jusqu'à ×5 sur les photothèques iPhone | Nul | Faible à moyen | Goulot local mesuré ci-dessus |
 | 7 | **Politique RAW** : ne garder que le JPEG des paires non retouchées ou non favorites (notes XMP) | Très élevé (25 à 60 Mo par RAW) | Moyen (préférence du photographe) | Moyen | |
 | 8 | **Documents éphémères anciens** : proposer la suppression des `ephemeral` de plus de N mois | Moyen | Faible | Faible | Prolonge le quick win |

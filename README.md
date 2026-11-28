@@ -30,6 +30,13 @@ uv run photosift login
 uv run photosift
 ```
 
+Pour le pré-tri local sur GPU (facultatif), installez l'extra `gpu` (PyTorch, open_clip, ~0,8 Go de modèle au
+premier lancement). `make run` le fait :
+
+```bash
+uv sync --extra gpu
+```
+
 `login` connecte Claude à votre compte claude.ai : un navigateur s'ouvre une seule fois. L'app s'ouvre ensuite sur
 <http://127.0.0.1:8765>. Pour essayer sur une photothèque factice et désordonnée, lancez `make demo` puis choisissez
 le dossier `sample-library`.
@@ -146,7 +153,7 @@ via votre abonnement (un seul appel).
 
 ```
 src/photosift/
-  graph.py       LangGraph : backup → explore → analyse → duplicates → vision → organise → review ⏸ → apply
+  graph.py       LangGraph : backup → explore → analyse → duplicates → prefilter → vision → organise → review ⏸ → apply
   pipeline.py    le contenu de chaque étape, apply/undo
   jobs.py        jobs en arrière-plan, progression, reprise après arrêt (checkpoint SQLite)
   catalog.py     catalogue SQLite par job (l'état LangGraph reste léger, même avec 50 000 photos)
@@ -155,7 +162,8 @@ src/photosift/
   media.py       EXIF/HEIC, dates, ffprobe/ffmpeg pour les vidéos
   sources.py     dossier local ou partage SMB direct (smbprotocol), sélecteur de dossiers
   raw.py         RAW : métadonnées TIFF / CR3, aperçu embarqué (LibRaw), repli
-  library.py     mémoire par photothèque (analyses, verdicts, choix de l'utilisateur)
+  library.py     mémoire par photothèque (analyses, verdicts, choix de l'utilisateur, embeddings)
+  prefilter.py   pré-tri local : SigLIP sur GPU, VLM local via Ollama, tête apprise sur les verdicts de Claude
   backup.py      zip / 7z, vérification, espace disque
   server.py      API FastAPI + app web statique (web/, sans étape de build)
   cli.py         photosift [serve|login|status|scan]

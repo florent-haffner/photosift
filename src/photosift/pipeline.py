@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+import numpy as np
 from PIL import Image
 
 from . import backup as backup_mod
@@ -161,6 +162,10 @@ def explore(ctx: Ctx) -> dict:
         by_kind[kind] += 1
         by_ext[rel.suffix.lower()] += 1
         rows.append((f["rel"], kind, f["size"], f["mtime"]))
+    if ctx.settings.sample and len(rows) > ctx.settings.sample:
+        import random
+
+        rows = random.Random(42).sample(sorted(rows), ctx.settings.sample)
     ctx.catalog.add_entries(rows)
     pairs = link_companions(ctx.catalog)
 
@@ -497,7 +502,212 @@ def _quality(m: dict) -> tuple:
     )
 
 
-# --- 5. Claude vision ---------------------------------------------------------------------------------------
+# --- 5. Local pre-sorting (GPU) ------------------------------------------------------------------------------
+
+
+def prefilter_candidates(ctx: Ctx) -> list[dict]:
+    """Photos level 1 may look at: not flagged by the local analysis, no verdict yet, not the RAW of a pair."""
+    return ctx.catalog.query(
+        "SELECT id, rel, sha1, heur_category, heur_conf FROM items WHERE error IS NULL AND thumb IS NOT NULL "
+        "AND sha1 IS NOT NULL AND ai_category IS NULL AND companion_of IS NULL AND kind IN ('image', 'raw') "
+        "AND (heur_category = 'photo' OR (heur_category = 'screenshot' AND heur_conf < 0.95)) ORDER BY id"
+    )
+
+
+def refresh_head(ctx: Ctx, pf) -> tuple[object | None, dict[str, float], dict]:
+    """Train the head on this library's Claude verdicts when there are enough of them; else zero-shot."""
+    lib = ctx.library
+    if not lib:
+        return None, dict(pf.DEFAULT_THRESHOLDS), {"mode": "zero-shot"}
+    sha1s, cats = lib.training_set(pf.MODEL_ID)
+    saved = lib.get_meta("prefilter_head")
+    if len(sha1s) < pf.MIN_TRAINING:
+        return None, dict(pf.DEFAULT_THRESHOLDS), {"mode": "zero-shot", "verdicts": len(sha1s)}
+    if saved and saved.get("n") == len(sha1s):
+        return pf.Head.from_json(saved["head"]), saved["thresholds"], saved["metrics"]
+    vectors = lib.embeddings(sha1s, pf.MODEL_ID)
+    emb = np.stack([vectors[s] for s in sha1s])
+    labels = np.array([pf.label_of(c) for c in cats])
+    oof = pf.cross_validate(emb, labels)
+    thresholds = pf.calibrate_thresholds(oof, labels)
+    metrics = head_metrics(pf, oof, labels, thresholds)
+    head = pf.train_head(emb, labels)
+    lib.set_meta(
+        "prefilter_head",
+        {"n": len(sha1s), "head": head.to_json(), "thresholds": thresholds, "metrics": metrics},
+    )
+    ctx.log(ctx.t("Local pre-sorting retrained on {n} Claude verdicts", n=len(sha1s)))
+    return head, thresholds, metrics
+
+
+def head_metrics(pf, proba: np.ndarray, labels: np.ndarray, thresholds: dict[str, float]) -> dict:
+    """How often level 1 would decide alone, and how often it would then agree with Claude (out-of-fold)."""
+    top = proba.argmax(axis=1)
+    decided = np.zeros(len(labels), bool)
+    for c, t in thresholds.items():
+        i = pf.HEAD_CLASSES.index(c)
+        decided |= (top == i) & (proba[:, i] >= t)
+    return {
+        "mode": "learnt",
+        "verdicts": len(labels),
+        "accuracy": round(float((top == labels).mean()), 4),
+        "decided_share": round(float(decided.mean()), 4),
+        "decided_agreement": round(float((top[decided] == labels[decided]).mean()), 4) if decided.any() else None,
+        "thresholds": thresholds,
+    }
+
+
+def run_prefilter(ctx: Ctx) -> dict:
+    mode = ctx.settings.prefilter
+    if mode == "off" or ctx.settings.vision == "off":
+        return {"skipped": True}
+    from . import prefilter as pf
+
+    ok, why = pf.available()
+    if not ok:
+        ctx.log(ctx.t("Local pre-sorting unavailable ({why}): Claude looks at everything", why=why))
+        return {"skipped": True, "reason": why}
+    rows = prefilter_candidates(ctx)
+    if not rows:
+        return {"candidates": 0}
+    total = len(rows)
+    ctx.report("prefilter", 0, total, ctx.t("Local pre-sorting on the GPU…"))
+    embedder = pf.get_embedder()
+
+    # Embeddings: from the library when known, else computed from the 1280 px previews, in GPU batches.
+    known = ctx.library.embeddings([r["sha1"] for r in rows], pf.MODEL_ID) if ctx.library else {}
+    todo = [r for r in rows if r["sha1"] not in known]
+    for start in range(0, len(todo), 128):
+        ctx.check()
+        chunk = todo[start : start + 128]
+        imgs = []
+        for r in chunk:
+            with Image.open(ctx.thumbs / f"{r['id']}_l.jpg") as im:
+                imgs.append(im.convert("RGB"))
+        vecs = embedder.images(imgs)
+        fresh = {r["sha1"]: v for r, v in zip(chunk, vecs, strict=True)}
+        known.update(fresh)
+        if ctx.library:
+            ctx.library.store_embeddings(fresh, pf.MODEL_ID)
+        ctx.report("prefilter", min(start + 128, len(todo)), total, ctx.t("Local pre-sorting on the GPU…"))
+    emb = np.stack([known[r["sha1"]] for r in rows])
+
+    head, thresholds, metrics = refresh_head(ctx, pf)
+    if head is not None:
+        proba = head.proba(emb)
+    else:
+        zs = pf.zero_shot(emb, embedder.class_matrix(), embedder.logit_scale)
+        proba = np.concatenate([zs, np.zeros((len(zs), 1), np.float32)], axis=1)  # no "other" in zero-shot
+    if mode == "measure":
+        thresholds = {c: 1.01 for c in thresholds}  # compute everything, decide nothing
+
+    updates, undecided = [], []
+    for r, p in zip(rows, proba, strict=True):
+        top = pf.HEAD_CLASSES[int(p.argmax())]
+        conf = float(p.max())
+        fields = {"local_category": top, "local_conf": round(conf, 4)}
+        if top in pf.DECIDE_ALONE and conf >= thresholds.get(top, 1.01):
+            fields.update(
+                ai_category=top,
+                ai_conf=round(conf, 3),
+                ai_reason=ctx.t("Local pre-sorting: {cat} ({p})", cat=ctx.t(top), p=f"{conf:.2f}"),
+                ai_caption="",
+                verdict_source="local",
+            )
+        else:
+            undecided.append((r, top))
+        updates.append((r["id"], fields))
+    ctx.catalog.update_many(updates)
+    level1 = total - len(undecided)
+
+    level2 = 0
+    if mode == "embeddings+vlm" and undecided:
+        level2 = run_local_vlm(ctx, pf, undecided)
+    how = ctx.t("learnt on your verdicts") if head is not None else ctx.t("without training yet")
+    if mode == "embeddings+vlm":
+        ctx.log(
+            ctx.t(
+                "Local pre-sorting ({how}): {l1} decided by SigLIP, {l2} by {vlm}, {rest} left for Claude",
+                how=how,
+                l1=level1,
+                l2=level2,
+                vlm=ctx.settings.local_vlm,
+                rest=len(undecided) - level2,
+            )
+        )
+    else:
+        ctx.log(
+            ctx.t(
+                "Local pre-sorting ({how}): {l1} decided by SigLIP, {rest} left for Claude",
+                how=how,
+                l1=level1,
+                rest=len(undecided),
+            )
+        )
+    result = {"candidates": total, "level1": level1, "level2": level2, "metrics": metrics}
+    ctx.catalog.set_meta("prefilter", result)
+    return result
+
+
+def run_local_vlm(ctx: Ctx, pf, undecided: list[tuple[dict, str]]) -> int:
+    """Level 2: the local vision model settles a photo only when it agrees with level 1's best guess."""
+    model = ctx.settings.local_vlm
+    if model not in pf.ollama_models():
+        ctx.log(ctx.t("Local vision model {m} not found in Ollama: skipped", m=model))
+        return 0
+    decided = 0
+    total = len(undecided)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+
+        def ask(item):
+            r, top = item
+            if ctx.cancelled():
+                return r, top, None
+            with Image.open(ctx.thumbs / f"{r['id']}_l.jpg") as im:
+                return r, top, pf.ask_vlm(im.convert("RGB"), model)
+
+        for n, (r, top, answer) in enumerate(pool.map(ask, undecided), 1):
+            if answer and answer == top and answer in pf.CLASSES:
+                ctx.catalog.update(
+                    r["id"],
+                    ai_category=answer,
+                    ai_conf=0.8,
+                    ai_reason=ctx.t("Local pre-sorting: SigLIP and {m} agree ({cat})", m=model, cat=ctx.t(answer)),
+                    ai_caption="",
+                    verdict_source="local_vlm",
+                )
+                decided += 1
+            ctx.report("prefilter", n, total, ctx.t("Local vision model on doubtful photos…"))
+    ctx.check()
+    return decided
+
+
+def calibration_report(ctx: Ctx) -> dict:
+    """Compare level 1 with Claude on this library's verdicts: zero-shot as shipped, and the learnt head."""
+    from . import prefilter as pf
+
+    sha1s, cats = ctx.library.training_set(pf.MODEL_ID)
+    report: dict = {"verdicts": len(sha1s), "claude_categories": dict(Counter(cats).most_common())}
+    if len(sha1s) < 30:
+        report["note"] = "not enough Claude verdicts with embeddings"
+        return report
+    vectors = ctx.library.embeddings(sha1s, pf.MODEL_ID)
+    emb = np.stack([vectors[s] for s in sha1s])
+    labels = np.array([pf.label_of(c) for c in cats])
+    embedder = pf.get_embedder()
+    zs = pf.zero_shot(emb, embedder.class_matrix(), embedder.logit_scale)
+    zs = np.concatenate([zs, np.zeros((len(zs), 1), np.float32)], axis=1)
+    report["zero_shot"] = head_metrics(pf, zs, labels, dict(pf.DEFAULT_THRESHOLDS)) | {"mode": "zero-shot"}
+    if len(sha1s) >= pf.MIN_TRAINING:
+        ctx.library.set_meta("prefilter_head", None)  # force a fresh training and calibration
+        _, _, metrics = refresh_head(ctx, pf)
+        report["learnt"] = metrics
+    else:
+        report["learnt"] = {"note": f"needs {pf.MIN_TRAINING} Claude verdicts, has {len(sha1s)}"}
+    return report
+
+
+# --- 6. Claude vision ---------------------------------------------------------------------------------------
 
 
 def vision_candidates(ctx: Ctx) -> list[dict]:
@@ -574,6 +784,7 @@ def run_vision(ctx: Ctx) -> dict:
                             "ai_conf": v.confidence,
                             "ai_reason": v.reason[:300],
                             "ai_caption": v.caption[:120],
+                            "verdict_source": "claude",
                         },
                     )
                     for v in verdicts

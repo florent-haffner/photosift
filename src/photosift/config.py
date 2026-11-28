@@ -98,6 +98,11 @@ class JobSettings:
     concurrency: int = 3
     blur_sensitivity: float = 1.0  # >1 flags more photos as blurry, <1 fewer
     reuse: bool = True  # reuse analyses and Claude verdicts remembered from earlier cleanups of this library
+    # Local pre-sorting before Claude (needs the gpu extra): off, embeddings (SigLIP), embeddings+vlm (and a local
+    # vision model through Ollama), measure (compute embeddings, decide nothing: used to calibrate)
+    prefilter: Literal["off", "embeddings", "embeddings+vlm", "measure"] = "embeddings"
+    local_vlm: str = "qwen3.6:27b"
+    sample: int = 0  # analyse only a random sample of this many media files (calibration); 0 = all
     policy: dict[str, Decision] = field(default_factory=lambda: dict(DEFAULT_POLICY))
 
     @classmethod

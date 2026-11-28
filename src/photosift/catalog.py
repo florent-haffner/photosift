@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS items (
     dup_group INTEGER, best_in_group INTEGER DEFAULT 0,
     thumb TEXT, analysed INTEGER DEFAULT 0, error TEXT,
     applied TEXT, applied_rel TEXT,
-    companion_of INTEGER
+    companion_of INTEGER,
+    verdict_source TEXT, local_category TEXT, local_conf REAL
 );
 CREATE INDEX IF NOT EXISTS items_period ON items(period);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -73,6 +74,9 @@ COLUMNS = (
     "applied",
     "applied_rel",
     "companion_of",
+    "verdict_source",
+    "local_category",
+    "local_conf",
 )
 
 DECISION_SQL = "COALESCE(user_decision, auto_decision, 'review')"
@@ -87,7 +91,12 @@ class Catalog:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
         have = {r[1] for r in self._db.execute("PRAGMA table_info(items)")}
-        for column, decl in (("companion_of", "INTEGER"),):  # catalogs created by older versions
+        for column, decl in (
+            ("companion_of", "INTEGER"),
+            ("verdict_source", "TEXT"),
+            ("local_category", "TEXT"),
+            ("local_conf", "REAL"),
+        ):  # catalogs created by older versions
             if column not in have:
                 self._db.execute(f"ALTER TABLE items ADD COLUMN {column} {decl}")
 

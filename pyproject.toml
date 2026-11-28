@@ -24,6 +24,14 @@ dependencies = [
 [project.scripts]
 photosift = "photosift.cli:main"
 
+[project.optional-dependencies]
+gpu = [
+    "open-clip-torch>=4.2.2",
+    "sentencepiece>=0.2.3",
+    "torch>=2.15.0",
+    "transformers>=5.24.1",
+]
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
@@ -49,8 +57,11 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q -m 'not claude'"
-markers = ["claude: calls Claude through the local subscription (slow, opt-in with -m claude)"]
+addopts = "-q -m 'not claude and not gpu'"
+markers = [
+    "claude: calls Claude through the local subscription (slow, opt-in with -m claude)",
+    "gpu: loads the real SigLIP model (needs the gpu extra; skipped without it)",
+]
 filterwarnings = [
     # langsmith (pulled in by LangGraph) still calls asyncio.iscoroutinefunction, deprecated in Python 3.14
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:langsmith",

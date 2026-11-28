@@ -263,7 +263,7 @@ class JobManager:
             try:
                 ctx = self.context(job)
                 data["totals"] = ctx.catalog.totals()
-                for key in ("inventory", "backup", "structure", "vision_usage", "vision_error", "applied"):
+                for key in ("inventory", "backup", "structure", "prefilter", "vision_usage", "vision_error", "applied"):
                     data[key] = ctx.catalog.get_meta(key)
             except JobError as exc:
                 data["needs"] = str(exc)

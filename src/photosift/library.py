@@ -19,6 +19,8 @@ import sqlite3
 import threading
 from pathlib import Path, PurePosixPath
 
+import numpy as np
+
 from .config import data_dir
 
 ANALYSIS_FIELDS = (
@@ -39,13 +41,14 @@ ANALYSIS_FIELDS = (
     "heur_reason",
     "thumb",
 )
-AI_FIELDS = ("ai_category", "ai_conf", "ai_reason", "ai_caption")
+AI_FIELDS = ("ai_category", "ai_conf", "ai_reason", "ai_caption", "verdict_source")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS analysis (key TEXT PRIMARY KEY, sha1 TEXT, fields TEXT, lang TEXT);
 CREATE TABLE IF NOT EXISTS verdicts (sha1 TEXT PRIMARY KEY, fields TEXT, lang TEXT);
 CREATE TABLE IF NOT EXISTS kept (sha1 TEXT PRIMARY KEY, rel TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS embeddings (sha1 TEXT, model TEXT, vec BLOB, PRIMARY KEY (sha1, model));
 """
 
 
@@ -159,6 +162,53 @@ class Library:
                 marks = ",".join("?" * len(chunk))
                 out |= {r[0] for r in self._db.execute(f"SELECT sha1 FROM kept WHERE sha1 IN ({marks})", chunk)}
         return out
+
+    # --- image embeddings and the learnt pre-sorting head --------------------------------------------------
+
+    def embeddings(self, sha1s: list[str], model: str) -> dict[str, np.ndarray]:
+        out = {}
+        with self._lock:
+            for start in range(0, len(sha1s), 500):
+                chunk = sha1s[start : start + 500]
+                marks = ",".join("?" * len(chunk))
+                for sha1, vec in self._db.execute(
+                    f"SELECT sha1, vec FROM embeddings WHERE model=? AND sha1 IN ({marks})", (model, *chunk)
+                ):
+                    out[sha1] = np.frombuffer(vec, dtype=np.float16).astype(np.float32)
+        return out
+
+    def store_embeddings(self, vectors: dict[str, np.ndarray], model: str) -> None:
+        with self._lock:
+            self._db.execute("BEGIN")
+            self._db.executemany(
+                "INSERT OR REPLACE INTO embeddings(sha1, model, vec) VALUES (?,?,?)",
+                [(s, model, np.asarray(v, np.float16).tobytes()) for s, v in vectors.items()],
+            )
+            self._db.execute("COMMIT")
+
+    def training_set(self, model: str) -> tuple[list[str], list[str]]:
+        """(sha1, category) of Claude's own verdicts that have an embedding. Local verdicts are never used."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT v.sha1, v.fields FROM verdicts v JOIN embeddings e ON e.sha1 = v.sha1 AND e.model = ?",
+                (model,),
+            ).fetchall()
+        sha1s, cats = [], []
+        for sha1, fields in rows:
+            data = json.loads(fields)
+            if data.get("verdict_source") in (None, "claude") and data.get("ai_category"):
+                sha1s.append(sha1)
+                cats.append(data["ai_category"])
+        return sha1s, cats
+
+    def get_meta(self, key: str, default=None):
+        with self._lock:
+            row = self._db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+
+    def set_meta(self, key: str, value) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (key, json.dumps(value)))
 
     def stats(self) -> dict:
         with self._lock:

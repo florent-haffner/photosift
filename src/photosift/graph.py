@@ -20,7 +20,7 @@ from . import pipeline
 # Runtime objects (catalog, open source, progress callbacks) cannot be checkpointed; nodes look them up here.
 RUNTIME: dict[str, pipeline.Ctx] = {}
 
-STEPS = ["backup", "explore", "analyse", "duplicates", "vision", "organise", "review", "apply"]
+STEPS = ["backup", "explore", "analyse", "duplicates", "prefilter", "vision", "organise", "review", "apply"]
 
 
 class State(TypedDict, total=False):
@@ -30,6 +30,7 @@ class State(TypedDict, total=False):
     structure: dict
     analysis: dict
     duplicates: dict
+    prefilter: dict
     vision: dict
     proposal: dict
     choice: dict
@@ -64,6 +65,10 @@ def node_duplicates(state: State) -> dict:
     ctx = _ctx(state)
     ctx.report("duplicates", 0, 1, ctx.t("Looking for duplicates…"))
     return {"duplicates": pipeline.find_duplicates(ctx)}
+
+
+def node_prefilter(state: State) -> dict:
+    return {"prefilter": pipeline.run_prefilter(_ctx(state))}
 
 
 def node_vision(state: State) -> dict:
@@ -107,6 +112,7 @@ def build(checkpointer: Any = None):
         ("explore", node_explore),
         ("analyse", node_analyse),
         ("duplicates", node_duplicates),
+        ("prefilter", node_prefilter),
         ("vision", node_vision),
         ("organise", node_organise),
         ("review", node_review),
@@ -117,7 +123,8 @@ def build(checkpointer: Any = None):
     g.add_edge("backup", "explore")
     g.add_edge("explore", "analyse")
     g.add_edge("analyse", "duplicates")
-    g.add_edge("duplicates", "vision")
+    g.add_edge("duplicates", "prefilter")
+    g.add_edge("prefilter", "vision")
     g.add_edge("vision", "organise")
     g.add_edge("organise", "review")
     g.add_conditional_edges("review", route_after_review, {"apply": "apply", END: END})

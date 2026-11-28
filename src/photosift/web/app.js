@@ -27,7 +27,7 @@ const T = {
     model: "Claude model (empty = subscription default)", batch: "Photos per request", conc: "Parallel requests", blur: "Blur sensitivity",
     policy: "What to do with each kind", back: "Back", next: "Next", launch: "Start the cleanup",
     keep: "Keep", delete: "Delete", review: "Check", keep_s: "Keep", delete_s: "Delete", review_s: "To check",
-    st_backup: "Backup", st_explore: "Explore", st_analyse: "Analyse", st_duplicates: "Duplicates", st_vision: "Claude", st_organise: "Organise", st_review: "Review", st_apply: "Apply",
+    st_backup: "Backup", st_explore: "Explore", st_analyse: "Analyse", st_duplicates: "Duplicates", st_prefilter: "Local sort", st_vision: "Claude", st_organise: "Organise", st_review: "Review", st_apply: "Apply",
     status_running: "Working", status_review: "Ready for review", status_done: "Done", status_error: "Error", status_cancelled: "Stopped", status_interrupted: "Interrupted",
     status_applying: "Applying", status_undone: "Undone", status_closed: "Closed",
     stop: "Stop", resume: "Resume", remove: "Remove", eta: "about {t} left", structure: "What's in this library",
@@ -48,6 +48,10 @@ const T = {
     ffmpeg_missing: "ffmpeg is not installed: videos are kept without preview.",
     changes_t: "Targeted .zip", changes_d: "Only the files about to move, right before applying. Best for large NAS libraries.",
     reuse: "Remember earlier cleanups of this library", reuse_d: "Photos already analysed are not read or sent to Claude again; photos you kept stay kept.",
+    prefilter_t: "Local pre-sorting", pf_off: "Off", pf_off_d: "Claude looks at every photo.",
+    pf_emb: "Image model (GPU)", pf_emb_d: "SigLIP settles ordinary photos and obvious screenshots; it learns from Claude's verdicts.",
+    pf_vlm: "+ local vision model", pf_vlm_d: "Doubtful photos go to your Ollama model first; accepted only when both local models agree.",
+    pf_model: "Local vision model (Ollama)", local_sort: "Local pre-sorting",
     load_more: "Show more ({n} left)", raw_pair: "RAW and JPEG of the same shot: kept or removed together", live_pair: "Live Photo: its short video follows the photo", pairs: "{n} with JPEG",
     kept_copy: "Copy that stays", kept_copy_d: "The best shot of this group is kept.",
   },
@@ -74,7 +78,7 @@ const T = {
     model: "Modèle Claude (vide = celui de l'abonnement)", batch: "Photos par requête", conc: "Requêtes en parallèle", blur: "Sensibilité au flou",
     policy: "Que faire de chaque type", back: "Retour", next: "Suivant", launch: "Lancer le tri",
     keep: "Garder", delete: "Supprimer", review: "À vérifier", keep_s: "À garder", delete_s: "À supprimer", review_s: "À vérifier",
-    st_backup: "Sauvegarde", st_explore: "Exploration", st_analyse: "Analyse", st_duplicates: "Doublons", st_vision: "Claude", st_organise: "Classement", st_review: "Revue", st_apply: "Application",
+    st_backup: "Sauvegarde", st_explore: "Exploration", st_analyse: "Analyse", st_duplicates: "Doublons", st_prefilter: "Pré-tri local", st_vision: "Claude", st_organise: "Classement", st_review: "Revue", st_apply: "Application",
     status_running: "En cours", status_review: "Prêt pour la revue", status_done: "Terminé", status_error: "Erreur", status_cancelled: "Arrêté", status_interrupted: "Interrompu",
     status_applying: "Application", status_undone: "Annulé", status_closed: "Fermé",
     stop: "Arrêter", resume: "Reprendre", remove: "Retirer", eta: "encore {t} environ", structure: "Contenu de la photothèque",
@@ -96,6 +100,10 @@ const T = {
     patterns: { "year folders": "dossiers par année", "dated folders": "dossiers datés", "camera roll": "pellicule d'appareil", "WhatsApp media": "médias WhatsApp", "screenshots mixed in": "captures mélangées", "flat folder": "dossier à plat" },
     changes_t: ".zip ciblé", changes_d: "Seulement les fichiers qui vont bouger, juste avant l'application. Idéal pour une grosse photothèque sur NAS.",
     reuse: "Se souvenir des tris précédents de cette photothèque", reuse_d: "Les photos déjà analysées ne sont ni relues ni renvoyées à Claude ; celles que vous avez gardées le restent.",
+    prefilter_t: "Pré-tri local", pf_off: "Désactivé", pf_off_d: "Claude regarde chaque photo.",
+    pf_emb: "Modèle d'images (GPU)", pf_emb_d: "SigLIP tranche les photos ordinaires et les captures évidentes ; il apprend des verdicts de Claude.",
+    pf_vlm: "+ modèle de vision local", pf_vlm_d: "Les photos douteuses passent d'abord par ton modèle Ollama ; accepté seulement si les deux modèles locaux concordent.",
+    pf_model: "Modèle de vision local (Ollama)", local_sort: "Pré-tri local",
     load_more: "Afficher plus ({n} restants)", raw_pair: "RAW et JPEG de la même prise : gardés ou écartés ensemble", live_pair: "Live Photo : sa courte vidéo suit le sort de la photo", pairs: "{n} avec JPEG",
     kept_copy: "Copie conservée", kept_copy_d: "La meilleure photo de ce groupe est gardée.",
   },
@@ -257,7 +265,9 @@ function viewNew(app) {
     backup: saved.backup || "zip", backup_dir: saved.backup_dir || system?.backup_dir || "",
     group_by: saved.group_by || "month", include_videos: saved.include_videos ?? true,
     vision: saved.vision || (system?.claude.ok ? "all" : "off"), model: saved.model || "", batch_size: saved.batch_size || 8,
-    concurrency: saved.concurrency || 3, blur_sensitivity: saved.blur_sensitivity || 1, reuse: saved.reuse ?? true, policy: { ...(system?.policy || {}), ...(saved.policy || {}) },
+    concurrency: saved.concurrency || 3, blur_sensitivity: saved.blur_sensitivity || 1, reuse: saved.reuse ?? true,
+    prefilter: saved.prefilter || (system?.prefilter?.available ? "embeddings" : "off"),
+    local_vlm: saved.local_vlm || (system?.prefilter?.ollama || []).find((m) => /qwen|gemma|llava|vl/i.test(m)) || "", policy: { ...(system?.policy || {}), ...(saved.policy || {}) },
   };
   let step = 0;
   const wrap = h("div", { class: "stack fade-in" });
@@ -323,6 +333,16 @@ function viewNew(app) {
     body.append(h("div", { class: "choice-grid" },
       [["all", t("vision_all"), t("vision_all_d")], ["uncertain", t("vision_unc"), t("vision_unc_d")], ["off", t("vision_off"), t("vision_off_d")]].map(([k, title, d]) =>
         h("button", { class: "choice" + (s.vision === k ? " on" : ""), disabled: k !== "off" && system && !system.claude.ok, onclick: () => { s.vision = k; render(); } }, h("b", {}, title), h("small", {}, d)))));
+    const pf = system?.prefilter;
+    if (pf?.available && s.vision !== "off") {
+      const models = pf.ollama || [];
+      body.append(h("div", { class: "stack", style: "gap:8px" },
+        h("h3", { style: "margin:4px 0 0" }, t("prefilter_t"), " ", h("span", { class: "chip" }, (pf.device || "").toUpperCase())),
+        h("div", { class: "choice-grid" }, [["off", t("pf_off"), t("pf_off_d")], ["embeddings", t("pf_emb"), t("pf_emb_d")], ["embeddings+vlm", t("pf_vlm"), t("pf_vlm_d")]].map(([k, title, d]) =>
+          h("button", { class: "choice" + (s.prefilter === k ? " on" : ""), disabled: k === "embeddings+vlm" && !models.length, onclick: () => { s.prefilter = k; render(); } }, h("b", {}, title), h("small", {}, d)))),
+        s.prefilter === "embeddings+vlm" ? h("label", { class: "field", style: "max-width:360px" }, t("pf_model"),
+          h("select", { onchange: (e) => (s.local_vlm = e.target.value) }, models.map((m) => h("option", { value: m, selected: m === s.local_vlm }, m)))) : null));
+    }
     body.append(h("div", { class: "row", style: "gap:18px" },
       h("div", { class: "row" }, h("span", { class: "muted" }, t("group")),
         h("div", { class: "seg" }, ["year", "month", "day"].map((k) => h("button", { class: s.group_by === k ? "on" : "", onclick: () => { s.group_by = k; render(); } }, t(k))))),
@@ -396,7 +416,7 @@ function folderPicker(start, onChoose, showCount) {
 // ---------------------------------------------------------------------------------------------------------
 // job: progress → review → done
 // ---------------------------------------------------------------------------------------------------------
-const STEPS = ["backup", "explore", "analyse", "duplicates", "vision", "organise", "apply"];
+const STEPS = ["backup", "explore", "analyse", "duplicates", "prefilter", "vision", "organise", "apply"];
 
 function viewJob(app, id) {
   let timer = null;
@@ -612,7 +632,7 @@ function viewJob(app, id) {
           h("div", { class: "side" },
             h("div", { class: "spread" }, h("span", { class: `chip ${it.decision}` }, h("span", { class: "dot" }), t(it.decision + "_s")), h("button", { class: "icon-btn", onclick: close, "aria-label": "Close" }, "✕")),
             h("h2", {}, catLabel(it.category)), it.ai_caption ? h("div", { class: "muted" }, it.ai_caption) : null,
-            it.ai_reason ? h("div", { class: "banner ok", style: "background:var(--accent-soft)" }, h("div", {}, h("b", {}, t("ai_says"), " · "), it.ai_reason)) : null,
+            it.ai_reason ? h("div", { class: "banner ok", style: "background:var(--accent-soft)" }, h("div", {}, h("b", {}, (it.verdict_source || "").startsWith("local") ? t("local_sort") : t("ai_says"), " · "), it.ai_reason)) : null,
             it.heur_reason && it.heur_reason !== it.ai_reason ? h("div", { class: "faint" }, t("local_says"), " · ", it.heur_reason) : null,
             it.dup_best_id ? h("div", { class: "compare" }, h("img", { src: `/api/jobs/${id}/thumb/${it.dup_best_id}`, alt: "" }), h("div", {}, h("b", {}, t("kept_copy")), h("div", { class: "faint" }, t("kept_copy_d")))) : null,
             h("dl", { class: "kv" }, h("dt", {}, t("file")), h("dd", { class: "mono" }, it.rel), h("dt", {}, t("taken")), h("dd", {}, fmtDate(it.taken_at)),

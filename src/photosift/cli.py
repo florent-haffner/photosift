@@ -96,6 +96,46 @@ def cmd_scan(args) -> None:
         print(f"Review it in the web app (`photosift`), job {job.id}.", file=sys.stderr)
 
 
+def cmd_calibrate(args) -> None:
+    """Run Claude on a sample of a library as the reference and measure the local pre-sorting against it."""
+    from . import pipeline
+    from .config import JobSettings, SourceSpec
+    from .jobs import JobManager
+
+    settings = JobSettings(
+        source=SourceSpec(kind="local", path=args.path),
+        backup="none",
+        vision="all",
+        prefilter="measure",
+        sample=args.sample,
+    )
+    manager = JobManager()
+    job = manager.create(settings, lang=args.lang)
+    last = ""
+    while job.thread and job.thread.is_alive():
+        p = job.progress
+        line = f"[{p['step']}] {p['message']}"
+        if line != last:
+            print(line, file=sys.stderr)
+            last = line
+        time.sleep(0.5)
+    if job.status != "review":
+        raise SystemExit(f"Job ended with status {job.status}: {job.record.get('error')}")
+    report = pipeline.calibration_report(manager.context(job))
+    print(json.dumps(report, indent=1, ensure_ascii=False))
+    for key in ("zero_shot", "learnt"):
+        m = report.get(key) or {}
+        if "decided_share" in m:
+            agree = m["decided_agreement"]
+            print(
+                f"{key}: decides alone {m['decided_share']:.0%} of the photos it sees, agreeing with Claude {agree:.1%}"
+                if agree is not None
+                else f"{key}: decides nothing alone",
+                file=sys.stderr,
+            )
+    print(f"Nothing was changed in {args.path}. Job {job.id} stays available for review.", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="photosift", description="Tidy up a photo library with Claude.")
     parser.add_argument("--version", action="version", version=__version__)
@@ -114,10 +154,16 @@ def main(argv: list[str] | None = None) -> None:
     scan.add_argument("--group-by", choices=["year", "month", "day"], default="month")
     scan.add_argument("--lang", default="en")
     scan.add_argument("--apply", action="store_true", help="move rejects to _PhotoSift_Trash right away")
+    cal = sub.add_parser("calibrate", help="measure the local pre-sorting against Claude on a sample (changes nothing)")
+    cal.add_argument("path")
+    cal.add_argument("--sample", type=int, default=1500)
+    cal.add_argument("--lang", default="fr")
     args = parser.parse_args(argv)
     if args.cmd is None:
         args = parser.parse_args(["serve", *(argv or sys.argv[1:])])
-    {"serve": cmd_serve, "login": cmd_login, "status": cmd_status, "scan": cmd_scan}[args.cmd](args)
+    {"serve": cmd_serve, "login": cmd_login, "status": cmd_status, "scan": cmd_scan, "calibrate": cmd_calibrate}[
+        args.cmd
+    ](args)
 
 
 if __name__ == "__main__":

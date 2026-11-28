@@ -19,6 +19,19 @@ WEB = Path(__file__).parent / "web"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
 
+def prefilter_status() -> dict:
+    from . import prefilter as pf
+
+    ok, why = pf.available()
+    return {
+        "available": ok,
+        "reason": why,
+        "device": pf.device() if ok else None,
+        "model": pf.MODEL_ID,
+        "ollama": pf.ollama_models(),
+    }
+
+
 def create_app(manager: JobManager | None = None) -> FastAPI:
     app = FastAPI(title="PhotoSift", version=__version__, docs_url="/api/docs", redoc_url=None)
     app.state.jobs = manager or JobManager()
@@ -54,6 +67,7 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
             "claude": auth_status(),
             "backup_dir": str(default_backup_dir()),
             "home": str(Path.home()),
+            "prefilter": prefilter_status(),
             "categories": CATEGORIES,
             "policy": DEFAULT_POLICY,
         }
@@ -187,6 +201,9 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
         "error",
         "applied",
         "companion_of",
+        "verdict_source",
+        "local_category",
+        "local_conf",
     )
 
     @app.get("/api/jobs/{job_id}/items")
