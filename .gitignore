@@ -13,3 +13,6 @@ sample-library/
 .env
 .env.*
 .DS_Store
+
+# Local notes, not versioned
+docs/notes/

@@ -75,11 +75,12 @@ piloté par Playwright.
 
 | Type | Par défaut |
 |---|---|
-| Photo, vidéo | garder |
-| Capture d'écran (et enregistrement d'écran), photo d'écran, floue, ratée, doublon | supprimer |
-| Document (ticket, papier…), mème ou image reçue | à vérifier |
+| Photo, vidéo, vidéo d'une Live Photo | garder |
+| Capture d'écran (et enregistrement d'écran), photo d'écran, floue, ratée, doublon, fichier inutile (vide, icône) | supprimer |
+| Document à archiver, note éphémère (ticket, parking…), mème ou image reçue, vidéo très courte | à vérifier |
 
-La politique se règle par type dans « Réglages avancés ». Un « supprimer » peu sûr (confiance < 0,6) passe en
+Le détail des stratégies (en place, quick wins, pistes à explorer, mesures de performance) est dans
+[docs/strategies.md](docs/strategies.md). La politique se règle par type dans « Réglages avancés ». Un « supprimer » peu sûr (confiance < 0,6) passe en
 « à vérifier ».
 
 ## Photos RAW
