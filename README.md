@@ -36,7 +36,7 @@ Ensuite :
 1. **Claude** : installez [Claude Code](https://code.claude.com), lancez `claude` dans un terminal et connectez-vous
    avec votre compte claude.ai (une seule fois). PhotoSift utilise ce CLI ; sans lui, il trie avec l'analyse locale.
 2. **Modèle local** (facultatif, recommandé) : à la première analyse, PhotoSift propose de télécharger SigLIP
-   (372 Mo, une fois).
+   (186 Mo, une fois).
 3. **ffmpeg** (facultatif) pour les vidéos ; sous Linux, `libheif-examples` pour les photos HEIC d'iPhone.
 
 ## Captures
@@ -88,8 +88,8 @@ avec Claude, par `make screenshots`.
 
 La politique se règle par type dans « Réglages avancés ». Un « supprimer » peu sûr (confiance < 0,6) passe en
 « à vérifier ». Le détail des stratégies et des mesures est dans [docs/strategies.md](docs/strategies.md),
-l'architecture dans [docs/architecture.md](docs/architecture.md), et le passage de Python à Rust dans
-[docs/refactoring-rust.md](docs/refactoring-rust.md).
+l'architecture dans [docs/architecture.md](docs/architecture.md), le passage de Python à Rust dans
+[docs/refactoring-rust.md](docs/refactoring-rust.md), et l'analyse du GPU sur Mac dans [docs/gpu-mac.md](docs/gpu-mac.md).
 
 ## Photos RAW
 

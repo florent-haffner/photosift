@@ -29,7 +29,7 @@ enum Command {
     },
     /// Is Claude signed in, is the local model there, which GPU is used.
     Status,
-    /// Download the local image model (SigLIP, ~370 MB) for the pre-sorting.
+    /// Download the local image model (SigLIP fp16, ~190 MB) for the pre-sorting.
     Model,
     /// Analyse a folder without touching it and print the proposal (no backup).
     Scan {

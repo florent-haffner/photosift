@@ -61,7 +61,7 @@ else
 	@echo "Installers are in target/release/bundle/"
 endif
 
-model: ## Download the local image model (SigLIP, ~370 MB, once)
+model: ## Download the local image model (SigLIP fp16, ~190 MB, once)
 	$(CARGO) run --release -p photosift-cli -- model
 
 status: ## Claude sign-in, local model, GPU, ffmpeg

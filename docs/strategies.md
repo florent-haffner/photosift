@@ -69,7 +69,7 @@ Le but est d'envoyer à Claude seulement les photos douteuses. C'est une cascade
 
 | Niveau | Outil | Ce qu'il a le droit de décider seul |
 |---|---|---|
-| 1 | **SigLIP** (base, patch 16, 224 px ; encodeur d'images ONNX de 372 Mo) sur le GPU par WebGPU (Metal, Direct3D 12, Vulkan), CPU sinon | « Photo ordinaire → garder » et « capture d'écran », au-delà d'un seuil, et seulement pour les photos que l'analyse locale n'a pas déjà signalées (floue, ratée, doublon, fichier inutile…) |
+| 1 | **SigLIP** (base, patch 16, 224 px ; encodeur d'images ONNX en fp16, 186 Mo) sur le GPU par WebGPU (Metal, Direct3D 12, Vulkan), CPU sinon | « Photo ordinaire → garder » et « capture d'écran », au-delà d'un seuil, et seulement pour les photos que l'analyse locale n'a pas déjà signalées (floue, ratée, doublon, fichier inutile…) |
 | 2 | **VLM local** via Ollama, facultatif (ex. Qwen 3.6 27B sur le Mac) | Une catégorie, seulement si elle **concorde** avec la meilleure hypothèse du niveau 1 |
 | 3 | **Claude** | Tout le reste, et c'est lui qui fournit les verdicts d'apprentissage |
 
@@ -88,7 +88,7 @@ Mesures sur le M5 Pro :
 |---|---|
 | SigLIP, version Python 0.2 (PyTorch, GPU MPS, fp32) | 145 images/s (100 000 en environ 12 min) |
 | SigLIP, version Rust 0.3, CPU 18 cœurs (ONNX Runtime 1.31, fp32) | 39 à 42 images/s |
-| SigLIP, version Rust 0.3, **GPU par WebGPU (Metal)** | **55 à 59 images/s** (100 000 en environ 30 min), le même avec un seul cœur CPU : le GPU fait le calcul. CoreML refuse ce modèle ; la version int8 s'écarte trop du modèle de référence |
+| SigLIP, version Rust 0.3, **GPU par WebGPU (Metal), fp16** | **105 images/s** (100 000 en environ 16 min) ; 58 en fp32. Détail et pistes : [gpu-mac.md](gpu-mac.md) |
 | SigLIP zéro-shot, 61 images (démo + photos d'exemple macOS) | 21 justes sur 61 : captures, photo d'écran, ticket et mème justes ; photos ordinaires souvent prises pour des photos d'écran. **Aucune n'atteint le seuil pour décider seule**, donc pas de risque, mais pas de gain non plus sans apprentissage |
 | Qwen 3.6 27B (Ollama), par image | 0,8 à 1 s (environ 28 h pour 100 000 : trop lent comme premier filtre, utile en niveau 2) |
 | Cascade complète sur la démo, avec Qwen | 7 des 22 photos examinables tranchées en local, toutes correctement ; le reste est passé par Claude |
@@ -120,7 +120,7 @@ sur une vraie photothèque.
 | 4 | **Ré-encodage vidéo HEVC / AV1** | Le plus gros gain en octets (souvent 40 à 50 % sur les vidéos) | Moyen : qualité, date de création à préserver | Moyen | En option, original gardé jusqu'à validation |
 | 5 | ~~Tri local sur GPU avant Claude~~ | | | | **En place** (section 2 bis), calibration sur vraie photothèque à faire |
 | 6 | **HEIC plus rapide** : vignette intégrée au fichier pour les aperçus | Jusqu'à ×5 sur les photothèques iPhone | Nul | Faible à moyen | Le décodage matériel (ImageIO) est en place sur macOS depuis la 0.3 |
-| 15 | **SigLIP plus rapide sur le GPU Apple** : WebGPU (en place) plafonne à environ 58 images/s ; un backend Metal natif (candle) pourrait approcher les 145 de PyTorch | ×2,5 sur Mac | Nul | Moyen | Faible intérêt : Claude reste le poste dominant (plusieurs heures pour 100 000 photos) |
+| 15 | **SigLIP plus rapide sur le GPU Apple** : WebGPU fp16 (en place) fait 105 images/s ; MLX, MPSGraph ou Core ML pourraient approcher les 439 de PyTorch en fp16 | ×3 à ×4 sur Mac | Nul | 1 à 4 jours | Faible intérêt tant que Claude domine ; analyse dans [gpu-mac.md](gpu-mac.md) |
 | 7 | **Politique RAW** : ne garder que le JPEG des paires non retouchées ou non favorites (notes XMP) | Très élevé (25 à 60 Mo par RAW) | Moyen (préférence du photographe) | Moyen | |
 | 8 | **Documents éphémères anciens** : proposer la suppression des `ephemeral` de plus de N mois | Moyen | Faible | Faible | Prolonge le quick win |
 | 9 | **Motion Photos Android** (vidéo intégrée au JPEG Samsung / Pixel) | Moyen | Faible | Moyen | Pendant Android des Live Photos |

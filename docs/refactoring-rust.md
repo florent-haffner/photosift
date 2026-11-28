@@ -11,8 +11,8 @@ version 0.3 est une application de bureau en Rust, avec la même interface et le
   au CLI `claude`, PyTorch par ONNX Runtime. Une coquille Tauri affiche l'interface.
 - **Gagné** : un installateur de 13 Mo, un démarrage instantané, HEIC environ 3 fois plus rapide sur Mac, une
   dépendance de moins au cycle de mises à jour de LangChain, un typage fort.
-- **Moins bien qu'avant** : sur Mac, le modèle d'images local tourne sur le GPU par WebGPU à environ 58 images/s,
-  contre 145 avec PyTorch sur MPS en 0.2. Le SMB direct est remplacé par le montage du système.
+- **Moins bien qu'avant** : sur Mac, le modèle d'images local tourne sur le GPU par WebGPU à 105 images/s (fp16),
+  contre 145 avec PyTorch sur MPS en 0.2 (fp32) ; voir [gpu-mac.md](gpu-mac.md). Le SMB direct est remplacé par le montage du système.
 - **À vérifier** : WebGPU sur la 2080 Ti (Windows et Linux) ; la calibration du pré-tri sur une
   vraie photothèque.
 
@@ -54,7 +54,7 @@ publier la progression. En Rust, une boucle sur `pipeline::STEPS` le remplace, a
 | 960 JPEG de 12 Mpx (commande `scan`, démarrage compris) | 5,6 s | 5,1 s |
 | 120 HEIC | 7,2 s | **2,6 s** |
 | Démarrage | environ 1 s | instantané |
-| SigLIP | **145 images/s** (GPU, PyTorch MPS) | 58 images/s (GPU, WebGPU/Metal) ; 42 sur CPU |
+| SigLIP | **145 images/s** (GPU, PyTorch MPS, fp32) | 105 images/s (GPU, WebGPU/Metal, fp16) ; 24 à 42 sur CPU |
 | Claude | environ 7 s par lot de 8 | identique (même CLI) |
 
 Sur 100 000 photos, Claude reste le poste dominant (plusieurs heures). Le pré-tri local passe de 12 à 40 minutes sur
@@ -87,13 +87,14 @@ pour cette partie du pipeline, avec le même code sur les trois systèmes ?
 |---|---|---|---|---|
 | Python + `onnxruntime` embarqué | Même moteur que Rust : CoreML refuse le modèle, rien de gagné | Identique à Rust | Un interpréteur à embarquer et signer, un processus de plus | **Non** : aucun gain |
 | Python + PyTorch embarqué | 145 images/s (MPS) | CUDA ; pas de GPU AMD ou Intel sous Windows | 0,7 à 2 Go par système, packaging fragile (PyInstaller, signature), démarrage lent | **Non** : environ 15 minutes gagnées sur 100 000 photos, pour un traitement de plusieurs heures (Claude) |
-| **ONNX Runtime + WebGPU, en Rust** | **58 images/s**, sur le GPU (Metal) | Direct3D 12 (toutes cartes) et Vulkan | Rien : une fonctionnalité de la même bibliothèque, toujours un binaire unique | **Retenu** |
+| **ONNX Runtime + WebGPU, en Rust** | **105 images/s** en fp16, sur le GPU (Metal) | Direct3D 12 (toutes cartes) et Vulkan | Rien : une fonctionnalité de la même bibliothèque, toujours un binaire unique | **Retenu** |
 | Rust + candle (Metal, CUDA) | Probablement proche de PyTorch | CUDA seulement | Réécrire le modèle et la conversion des poids | Piste si le GPU du Mac devenait un goulot |
 
 Ce qui est en place :
 - La fonctionnalité `webgpu` est activée par défaut dans l'app et le CLI, sur les trois systèmes.
-- Mesures sur le M5 Pro : 55 à 59 images/s, et toujours 59 avec un seul cœur CPU, preuve que le GPU fait le calcul.
-  Sans WebGPU : 39 à 42 images/s sur 18 cœurs, 20 sur un seul.
+- Mesures sur le M5 Pro : 105 images/s avec le modèle fp16 (58 en fp32), et la même vitesse avec un seul cœur CPU,
+  preuve que le GPU fait le calcul. Sans WebGPU : 24 images/s sur 18 cœurs en fp16, 41 en fp32.
+- Analyse complète et pistes pour aller plus loin (MLX, MPSGraph, Core ML) : [gpu-mac.md](gpu-mac.md).
 - Le test de référence passe sur le GPU : même résultat que le modèle Python.
 - Dawn, le moteur WebGPU, est une bibliothèque partagée : elle est livrée dans les installateurs (dossier
   `Frameworks` du `.app`, à côté du `.exe`, dans `/usr/lib/PhotoSift` sous Linux), et l'exécutable sait l'y trouver.
