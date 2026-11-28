@@ -1,6 +1,6 @@
 [project]
 name = "photosift"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tidy up a photo library: back it up, sort it by date and let Claude separate keepers from screenshots, screen photos and blurry shots."
 readme = "README.md"
 authors = [
