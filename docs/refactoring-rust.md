@@ -95,6 +95,9 @@ Ce qui est en place :
 - Mesures sur le M5 Pro : 55 à 59 images/s, et toujours 59 avec un seul cœur CPU, preuve que le GPU fait le calcul.
   Sans WebGPU : 39 à 42 images/s sur 18 cœurs, 20 sur un seul.
 - Le test de référence passe sur le GPU : même résultat que le modèle Python.
+- Dawn, le moteur WebGPU, est une bibliothèque partagée : elle est livrée dans les installateurs (dossier
+  `Frameworks` du `.app`, à côté du `.exe`, dans `/usr/lib/PhotoSift` sous Linux), et l'exécutable sait l'y trouver.
+  La version Linux exige glibc 2.38 : les paquets Linux sont construits sur Ubuntu 24.04.
 - Si aucun GPU ne répond (pas de pilote Vulkan, machine virtuelle), la session retombe sur le CPU.
   `PHOTOSIFT_GPU=off` force le CPU.
 - CUDA et DirectML restent disponibles à la compilation (`FEATURES=cuda`, `FEATURES=directml`).

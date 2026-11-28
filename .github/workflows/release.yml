@@ -35,7 +35,7 @@ jobs:
       matrix:
         include:
           - { name: macOS (Apple Silicon), os: macos-latest, features: "" }
-          - { name: Linux x86_64, os: ubuntu-22.04, features: "" }
+          - { name: Linux x86_64, os: ubuntu-24.04, features: "" }
           - { name: Windows x86_64, os: windows-latest, features: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

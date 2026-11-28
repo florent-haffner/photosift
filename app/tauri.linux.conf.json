@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "resources": { "../target/release/libwebgpu_dawn.so": "libwebgpu_dawn.so" }
+  }
+}

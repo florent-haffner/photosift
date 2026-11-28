@@ -30,7 +30,7 @@ jobs:
           # The local model runs on the GPU through WebGPU on all three (Metal, Vulkan, Direct3D 12), CPU otherwise.
           - { name: macOS (Apple Silicon), os: macos-latest, features: "" }
           # Linux: HEIC through libheif's heif-convert at run time.
-          - { name: Linux x86_64, os: ubuntu-22.04, features: "" }
+          - { name: Linux x86_64, os: ubuntu-24.04, features: "" }
           - { name: Windows x86_64, os: windows-latest, features: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

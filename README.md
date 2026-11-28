@@ -25,7 +25,7 @@ pour une version de développement) :
 |---|---|
 | macOS (Apple Silicon) | `PhotoSift_x.y.z_aarch64.dmg` |
 | Windows | `PhotoSift_x.y.z_x64-setup.exe` ou `.msi` |
-| Linux | `photosift_x.y.z_amd64.deb` ou `.AppImage` |
+| Linux (glibc 2.38 ou plus : Ubuntu 24.04, Debian 13, Fedora 39…) | `photosift_x.y.z_amd64.deb` ou `.AppImage` |
 
 Les installateurs ne sont pas encore signés. La première fois, macOS demande de passer par Réglages Système ›
 Confidentialité et sécurité › « Ouvrir quand même », et Windows SmartScreen par « Informations complémentaires ›
