@@ -120,13 +120,18 @@ pub fn auth_status() -> Value {
 
 /// Who answers a batch: the real CLI, or a stand-in in tests.
 pub trait Runner: Send + Sync {
-    fn classify(&self, batch: &[VisionItem]) -> Result<(Vec<Verdict>, f64)>;
+    fn classify(&self, batch: &[VisionItem], ask: &Ask) -> Result<(Vec<Verdict>, f64)>;
 }
 
-pub struct Cli {
-    pub model: String,
+/// What a cleanup asks for: the language of the explanations and the model (empty = the subscription's default).
+#[derive(Clone, Debug, Default)]
+pub struct Ask {
     pub lang: String,
+    pub model: String,
 }
+
+/// The `claude` command line, signed in with the user's subscription.
+pub struct Cli;
 
 pub fn encode(img: &RgbImage) -> Result<String> {
     let small = media::shrink(img.clone(), 640);
@@ -182,7 +187,7 @@ pub fn verdicts_from(data: &Value, batch: &[VisionItem]) -> Vec<Verdict> {
 }
 
 impl Runner for Cli {
-    fn classify(&self, batch: &[VisionItem]) -> Result<(Vec<Verdict>, f64)> {
+    fn classify(&self, batch: &[VisionItem], ask: &Ask) -> Result<(Vec<Verdict>, f64)> {
         let cli = cli_path().ok_or_else(|| anyhow!("Claude Code CLI not found"))?;
         let mut content = vec![];
         for item in batch {
@@ -192,13 +197,13 @@ impl Runner for Cli {
         content.push(json!({"type": "text", "text": format!("Classify these {} images.", batch.len())}));
         let message =
             json!({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": null});
-        let system = SYSTEM.replace("{lang}", lang_name(&self.lang));
+        let system = SYSTEM.replace("{lang}", lang_name(&ask.lang));
         let mut cmd = tools::command(&cli);
         cmd.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"])
             .args(["--setting-sources", "", "--tools", "", "--strict-mcp-config", "--no-session-persistence"])
             .args(["--max-turns", "3", "--system-prompt", &system, "--json-schema", &schema().to_string()]);
-        if !self.model.is_empty() {
-            cmd.args(["--model", &self.model]);
+        if !ask.model.is_empty() {
+            cmd.args(["--model", &ask.model]);
         }
         let mut child = cmd
             .env_remove("ANTHROPIC_API_KEY")
@@ -237,6 +242,7 @@ pub type OnBatch<'a> = &'a (dyn Fn(&[VisionItem], Result<Vec<Verdict>, String>) 
 /// Send `batches` with `concurrency` parallel requests; `on_batch` is called as each one finishes.
 pub fn run(
     runner: &dyn Runner,
+    ask: &Ask,
     batches: Vec<Vec<VisionItem>>,
     concurrency: usize,
     on_batch: OnBatch,
@@ -258,7 +264,7 @@ pub fn run(
                     let mut last = String::new();
                     let mut answer = None;
                     for attempt in 0..3u32 {
-                        match runner.classify(&batch) {
+                        match runner.classify(&batch, ask) {
                             Ok((v, c)) => {
                                 calls.fetch_add(1, Ordering::Relaxed);
                                 *cost.lock().unwrap() += c;

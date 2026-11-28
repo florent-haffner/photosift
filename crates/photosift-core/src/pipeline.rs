@@ -88,8 +88,9 @@ impl Ctx {
     }
 }
 
-fn gb(bytes: i64) -> String {
-    format!("{:.2}", bytes as f64 / 1e9)
+fn gb(lang: &str, bytes: i64) -> String {
+    let s = format!("{:.2}", bytes as f64 / 1e9);
+    if lang == "fr" { s.replace('.', ",") } else { s }
 }
 
 // --- 1. Inventory + backup ------------------------------------------------------------------------------------
@@ -115,7 +116,7 @@ pub fn inventory(ctx: &Ctx) -> Result<Value> {
     ctx.catalog.set_meta("inventory", &inv)?;
     ctx.say(ctx.t(
         "Found {n} files ({gb} GB) in {src}",
-        &[("n", &ctx.n(count)), ("gb", &gb(total as i64)), ("src", &ctx.source.label)],
+        &[("n", &ctx.n(count)), ("gb", &gb(&ctx.lang, total as i64)), ("src", &ctx.source.label)],
     ));
     Ok(inv)
 }
@@ -177,7 +178,7 @@ fn log_backup(ctx: &Ctx, r: &Value) {
         "Backup written and verified: {path} ({gb} GB, {s} s)",
         &[
             ("path", &r["path"].as_str().unwrap_or("")),
-            ("gb", &gb(r["bytes"].as_i64().unwrap_or(0))),
+            ("gb", &gb(&ctx.lang, r["bytes"].as_i64().unwrap_or(0))),
             ("s", &r["seconds"]),
         ],
     ));
@@ -950,8 +951,14 @@ pub fn run_vision(ctx: &Ctx) -> Result<Value> {
             ctx.t("Claude is looking at the photos… {done}/{total}", &[("done", &ctx.n(n)), ("total", &ctx.n(total))]),
         );
     };
-    let (calls, cost) =
-        vision::run(ctx.claude.as_ref(), batches, ctx.settings.concurrency, &on_batch, &|| ctx.cancelled());
+    let (calls, cost) = vision::run(
+        ctx.claude.as_ref(),
+        &vision::Ask { lang: ctx.lang.clone(), model: ctx.settings.model.clone() },
+        batches,
+        ctx.settings.concurrency,
+        &on_batch,
+        &|| ctx.cancelled(),
+    );
     ctx.check()?;
     let failed = errors.lock().unwrap().len();
     let usage = json!({"calls": calls, "equivalent_usd": (cost * 1000.0).round() / 1000.0, "errors": failed});
@@ -1060,7 +1067,7 @@ pub fn organise(ctx: &Ctx) -> Result<Value> {
             ("keep", &ctx.n(totals.i("keep") as u64)),
             ("delete", &ctx.n(totals.i("del") as u64)),
             ("review", &ctx.n(totals.i("review") as u64)),
-            ("gb", &gb(totals.i("delete_bytes"))),
+            ("gb", &gb(&ctx.lang, totals.i("delete_bytes"))),
         ],
     ));
     Ok(Value::Object(totals))
@@ -1206,7 +1213,13 @@ pub fn apply(ctx: &Ctx, mode: &str, reorganise: bool, review_as: &str) -> Result
     ctx.catalog.set_meta("applied", &result)?;
     ctx.say(ctx.t(
         "Applied: {moved} moved to {trash}, {deleted} deleted, {filed} filed by date, {gb} GB freed",
-        &[("moved", &moved), ("trash", &TRASH_DIR), ("deleted", &deleted), ("filed", &organised), ("gb", &gb(freed))],
+        &[
+            ("moved", &moved),
+            ("trash", &TRASH_DIR),
+            ("deleted", &deleted),
+            ("filed", &organised),
+            ("gb", &gb(&ctx.lang, freed)),
+        ],
     ));
     Ok(result)
 }

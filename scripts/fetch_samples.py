@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import signal
 import json
 import re
 import sys
@@ -162,7 +163,7 @@ def safe_name(title: str, mime: str) -> str:
     return stem + EXTENSIONS[mime]
 
 
-def fetch_commons(out: Path, per_kind: int, dry_run: bool, manifest: dict) -> None:
+def fetch_commons(out: Path, per_kind: int, dry_run: bool, manifest: dict, delay: float = 1.0) -> None:
     seen: set[str] = {e.get("page") for e in manifest.values()}
     for kind, (folder, queries, expected, camera) in KINDS.items():
         picked: list[dict] = []
@@ -191,7 +192,7 @@ def fetch_commons(out: Path, per_kind: int, dry_run: bool, manifest: dict) -> No
                 dst.write_bytes(data)
                 set_date(dst, item.get("taken", ""))
                 print(f"   {rel} ({len(data) / 1e6:.1f} MB)", flush=True)
-                time.sleep(1.0)
+                time.sleep(delay)
             manifest[rel] = {"expected": expected, "kind": kind, "source": "wikimedia-commons", **item}
             seen.add(item["page"])
 
@@ -233,6 +234,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path("samples"), help="destination folder (default: ./samples)")
     ap.add_argument("--per-kind", type=int, default=25, help="images per kind from Wikimedia Commons (default 25)")
     ap.add_argument("--raw", type=int, default=9, help="RAW files from raw.pixls.us (default 9, 0 = none)")
+    ap.add_argument("--delay", type=float, default=1.0, help="seconds between downloads (default 1; raise it on 429)")
     ap.add_argument("--dry-run", action="store_true", help="only list what would be downloaded")
     args = ap.parse_args()
 
@@ -240,9 +242,10 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     manifest_path = out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # still write the manifest when stopped
     try:
         if args.per_kind:
-            fetch_commons(out, args.per_kind, args.dry_run, manifest)
+            fetch_commons(out, args.per_kind, args.dry_run, manifest, args.delay)
         if args.raw:
             fetch_raw(out, args.raw, args.dry_run, manifest)
     finally:

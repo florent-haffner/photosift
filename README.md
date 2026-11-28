@@ -45,7 +45,7 @@ Ensuite :
 | | |
 |---|---|
 | ![Accueil](docs/screenshots/home-dark.jpg) | ![Analyse en cours](docs/screenshots/progress-dark.jpg) |
-| ![Visionneuse : avis de Claude et analyse locale](docs/screenshots/viewer-dark.jpg) | ![À vérifier](docs/screenshots/review-light.jpg) |
+| ![Visionneuse : avis de Claude et analyse locale](docs/screenshots/viewer-dark.jpg) | ![Revue, thème clair](docs/screenshots/review-light.jpg) |
 | ![Assistant : pré-tri local et Claude](docs/screenshots/wizard-light.jpg) | ![Accueil, thème clair](docs/screenshots/home-light.jpg) |
 
 Elles sont faites sur la photothèque de test (`make samples`, images libres de Wikimedia Commons), après un vrai tri

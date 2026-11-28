@@ -55,5 +55,6 @@ calibrate: ## Measure the local pre-sorting against Claude: make calibrate DIR=~
 samples: ## Download a freely licensed test library into ./samples (Wikimedia Commons + raw.pixls.us)
 	python3 scripts/fetch_samples.py
 
-screenshots: ## Regenerate docs/screenshots (needs the samples and a finished cleanup)
-	python3 scripts/screenshots.py
+screenshots: ## Regenerate docs/screenshots from a real cleanup of ./samples (Playwright + Chrome)
+	$(CARGO) build --release -p photosift-cli
+	uv run --no-project --with playwright --with pillow python scripts/screenshots.py

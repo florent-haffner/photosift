@@ -52,6 +52,15 @@ l'application reste annulable.
 | JPEG + HEIC mélangés, réglages par défaut | 11,7 photos/s | **26,5 photos/s** |
 | HEIC seuls | 16 photos/s | 16,6 photos/s (le décodage HEIC reste le goulot local) |
 
+Version Rust 0.3, mêmes photos de test (fichiers 12 MP synthétiques, temps total de la commande `scan`, démarrage
+compris) :
+
+| | Python 0.2 | Rust 0.3 |
+|---|---|---|
+| 960 JPEG | 5,6 s | **5,1 s** (décodage seul : 263 photos/s, 46 ms par photo sur 1 cœur) |
+| 120 HEIC | 7,2 s | **2,6 s** (ImageIO, décodeur matériel d'Apple) |
+| Démarrage | environ 1 s (imports) | instantané |
+
 Pour 100 000 photos, le poste dominant reste Claude : environ 8 h en mode « chaque photo ».
 
 ## 2 bis. Pré-tri local sur GPU (novembre 2026)
@@ -60,7 +69,7 @@ Le but est d'envoyer à Claude seulement les photos douteuses. C'est une cascade
 
 | Niveau | Outil | Ce qu'il a le droit de décider seul |
 |---|---|---|
-| 1 | **SigLIP** (`ViT-B-16-SigLIP`, ~0,8 Go) sur GPU : CUDA, Apple MPS, sinon CPU | « Photo ordinaire → garder » et « capture d'écran », au-delà d'un seuil, et seulement pour les photos que l'analyse locale n'a pas déjà signalées (floue, ratée, doublon, fichier inutile…) |
+| 1 | **SigLIP** (base, patch 16, 224 px ; encodeur d'images ONNX de 372 Mo) : DirectML sous Windows, CUDA sous Linux en option, CPU sinon (macOS compris) | « Photo ordinaire → garder » et « capture d'écran », au-delà d'un seuil, et seulement pour les photos que l'analyse locale n'a pas déjà signalées (floue, ratée, doublon, fichier inutile…) |
 | 2 | **VLM local** via Ollama, facultatif (ex. Qwen 3.6 27B sur le Mac) | Une catégorie, seulement si elle **concorde** avec la meilleure hypothèse du niveau 1 |
 | 3 | **Claude** | Tout le reste, et c'est lui qui fournit les verdicts d'apprentissage |
 
@@ -77,7 +86,8 @@ Mesures sur le M5 Pro :
 
 | | Résultat |
 |---|---|
-| SigLIP, débit GPU (MPS, fp32) | 145 images/s (100 000 en environ 12 min) |
+| SigLIP, version Python 0.2 (PyTorch, GPU MPS, fp32) | 145 images/s (100 000 en environ 12 min) |
+| SigLIP, version Rust 0.3 (ONNX Runtime 1.31, CPU 18 cœurs, fp32) | 42 images/s (100 000 en environ 40 min). CoreML refuse ce modèle ; la version int8 (55 images/s) s'écarte trop du modèle de référence |
 | SigLIP zéro-shot, 61 images (démo + photos d'exemple macOS) | 21 justes sur 61 : captures, photo d'écran, ticket et mème justes ; photos ordinaires souvent prises pour des photos d'écran. **Aucune n'atteint le seuil pour décider seule**, donc pas de risque, mais pas de gain non plus sans apprentissage |
 | Qwen 3.6 27B (Ollama), par image | 0,8 à 1 s (environ 28 h pour 100 000 : trop lent comme premier filtre, utile en niveau 2) |
 | Cascade complète sur la démo, avec Qwen | 7 des 22 photos examinables tranchées en local, toutes correctement ; le reste est passé par Claude |
@@ -97,7 +107,8 @@ sur une vraie photothèque.
 | 3 | **Rafales jugées par Claude** : les photos d'un même moment envoyées ensemble, Claude garde la ou les meilleures (yeux, bougé, cadrage) | Élevé | Moyen | Moyen | Toujours « à vérifier » |
 | 4 | **Ré-encodage vidéo HEVC / AV1** | Le plus gros gain en octets (souvent 40 à 50 % sur les vidéos) | Moyen : qualité, date de création à préserver | Moyen | En option, original gardé jusqu'à validation |
 | 5 | ~~Tri local sur GPU avant Claude~~ | | | | **En place** (section 2 bis), calibration sur vraie photothèque à faire |
-| 6 | **HEIC plus rapide** : vignette intégrée au fichier pour les aperçus, décodage matériel (ImageIO sur macOS) | Jusqu'à ×5 sur les photothèques iPhone | Nul | Faible à moyen | Goulot local mesuré ci-dessus |
+| 6 | **HEIC plus rapide** : vignette intégrée au fichier pour les aperçus | Jusqu'à ×5 sur les photothèques iPhone | Nul | Faible à moyen | Le décodage matériel (ImageIO) est en place sur macOS depuis la 0.3 |
+| 15 | **SigLIP sur le GPU Apple** : export ONNX aux formes statiques compatible CoreML, ou backend Metal (candle) | ×3 environ sur Mac (42 → ~145 images/s) | Nul | Moyen | Le seul recul de la 0.3 face à la 0.2 ; mesuré ci-dessus |
 | 7 | **Politique RAW** : ne garder que le JPEG des paires non retouchées ou non favorites (notes XMP) | Très élevé (25 à 60 Mo par RAW) | Moyen (préférence du photographe) | Moyen | |
 | 8 | **Documents éphémères anciens** : proposer la suppression des `ephemeral` de plus de N mois | Moyen | Faible | Faible | Prolonge le quick win |
 | 9 | **Motion Photos Android** (vidéo intégrée au JPEG Samsung / Pixel) | Moyen | Faible | Moyen | Pendant Android des Live Photos |

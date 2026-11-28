@@ -51,7 +51,7 @@ enum Command {
 }
 
 fn manager() -> Result<Arc<JobManager>> {
-    let runner: vision::SharedRunner = Arc::new(vision::Cli { model: String::new(), lang: "en".into() });
+    let runner: vision::SharedRunner = Arc::new(vision::Cli);
     JobManager::new(None, runner)
 }
 

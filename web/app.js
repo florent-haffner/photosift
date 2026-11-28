@@ -49,7 +49,7 @@ const T = {
     changes_t: "Targeted .zip", changes_d: "Only the files about to move, right before applying. Best for large NAS libraries.",
     reuse: "Remember earlier cleanups of this library", reuse_d: "Photos already analysed are not read or sent to Claude again; photos you kept stay kept.",
     prefilter_t: "Local pre-sorting", pf_off: "Off", pf_off_d: "Claude looks at every photo.",
-    pf_emb: "Image model (GPU)", pf_emb_d: "SigLIP settles ordinary photos and obvious screenshots; it learns from Claude's verdicts.",
+    pf_emb: "Local image model", pf_emb_d: "SigLIP settles ordinary photos and obvious screenshots; it learns from Claude's verdicts.",
     pf_vlm: "+ local vision model", pf_vlm_d: "Doubtful photos go to your Ollama model first; accepted only when both local models agree.",
     pf_model: "Local vision model (Ollama)", local_sort: "Local pre-sorting",
     pf_get: "Download the local model", pf_get_d: "SigLIP, about {size}, once. It runs on {dev} and settles ordinary photos without asking Claude.", pf_getting: "Downloading the local model… {p}", pf_failed: "Download failed: {e}",
@@ -103,7 +103,7 @@ const T = {
     changes_t: ".zip ciblé", changes_d: "Seulement les fichiers qui vont bouger, juste avant l'application. Idéal pour une grosse photothèque sur NAS.",
     reuse: "Se souvenir des tris précédents de cette photothèque", reuse_d: "Les photos déjà analysées ne sont ni relues ni renvoyées à Claude ; celles que vous avez gardées le restent.",
     prefilter_t: "Pré-tri local", pf_off: "Désactivé", pf_off_d: "Claude regarde chaque photo.",
-    pf_emb: "Modèle d'images (GPU)", pf_emb_d: "SigLIP tranche les photos ordinaires et les captures évidentes ; il apprend des verdicts de Claude.",
+    pf_emb: "Modèle d'images local", pf_emb_d: "SigLIP tranche les photos ordinaires et les captures évidentes ; il apprend des verdicts de Claude.",
     pf_vlm: "+ modèle de vision local", pf_vlm_d: "Les photos douteuses passent d'abord par votre modèle Ollama ; accepté seulement si les deux modèles locaux concordent.",
     pf_model: "Modèle de vision local (Ollama)", local_sort: "Pré-tri local",
     pf_get: "Télécharger le modèle local", pf_get_d: "SigLIP, environ {size}, une seule fois. Il tourne sur {dev} et tranche les photos ordinaires sans demander à Claude.", pf_getting: "Téléchargement du modèle local… {p}", pf_failed: "Échec du téléchargement : {e}",
@@ -284,7 +284,7 @@ function viewNew(app) {
     const body = h("div", { class: "card glass stack" });
     wrap.append(body);
     [stepSource, stepBackup, stepAnalysis][step](body);
-    const canNext = step !== 0 || !!s.source.path;
+    const canNext = step !== 0 || (s.source.kind === "local" && !!s.source.path);
     wrap.append(h("div", { class: "spread" },
       step ? h("button", { class: "btn ghost", onclick: () => { step--; render(); } }, "← ", t("back")) : h("a", { class: "btn ghost", href: "#/" }, "← ", t("back")),
       step < 2 ? h("button", { class: "btn primary", disabled: !canNext, onclick: () => { step++; render(); } }, t("next"), " →")

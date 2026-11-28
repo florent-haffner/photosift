@@ -11,7 +11,7 @@ use photosift_core::{api::Api, jobs::JobManager, server, vision};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 fn main() -> anyhow::Result<()> {
-    let runner: vision::SharedRunner = Arc::new(vision::Cli { model: String::new(), lang: "en".into() });
+    let runner: vision::SharedRunner = Arc::new(vision::Cli);
     let api = Arc::new(Api::new(JobManager::new(None, runner)?));
     let running = server::serve(api, 0, server::new_key())?;
     let url: tauri::Url = format!("{}&shell=app", running.url).parse()?;

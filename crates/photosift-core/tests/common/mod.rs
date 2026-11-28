@@ -113,7 +113,11 @@ pub struct FakeClaude {
 }
 
 impl Runner for FakeClaude {
-    fn classify(&self, batch: &[VisionItem]) -> anyhow::Result<(Vec<Verdict>, f64)> {
+    fn classify(
+        &self,
+        batch: &[VisionItem],
+        _ask: &photosift_core::vision::Ask,
+    ) -> anyhow::Result<(Vec<Verdict>, f64)> {
         let mut out = vec![];
         for item in batch {
             self.sent.lock().unwrap().push(item.id);

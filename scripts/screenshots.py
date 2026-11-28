@@ -1,24 +1,33 @@
-"""Regenerate the README screenshots: `uv run python scripts/screenshots.py`.
+#!/usr/bin/env python3
+"""Regenerate the README screenshots (dev tool).
 
-Builds the sample library in a temporary folder, runs a real cleanup (with Claude when signed in), serves the app on
-a free port and captures it with Playwright through the installed Google Chrome, in light and dark mode.
+    make screenshots        # = uv run --no-project --with playwright --with pillow python scripts/screenshots.py
+
+Copies the test library (`make samples`) to a temporary folder, runs a real cleanup with the release `photosift`
+binary (Claude when signed in, local pre-sorting when the model is there), and captures the interface with
+Playwright through the installed Google Chrome, in light and dark mode.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 import socket
-import sys
+import subprocess
 import tempfile
-import threading
 import time
+import urllib.request
 from pathlib import Path
+
+from PIL import Image
+from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "screenshots"
-sys.path.insert(0, str(ROOT / "tests"))
+BIN = ROOT / "target" / "release" / "photosift"
+KEY = "screenshots"
 
 
 def free_port() -> int:
@@ -27,58 +36,61 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def wait(job, statuses, timeout=600):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        if job.status in statuses and not (job.thread and job.thread.is_alive()):
-            return
-        time.sleep(0.2)
-    raise TimeoutError(job.status)
+class Api:
+    def __init__(self, base: str):
+        self.base = base
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+        opener.open(f"{base}/?k={KEY}").read()
+        self.opener = opener
+
+    def __call__(self, path: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            self.base + path,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={"X-PhotoSift": "1", "Content-Type": "application/json"},
+            method="GET" if body is None else "POST",
+        )
+        return json.loads(self.opener.open(req).read() or b"null")
+
+    def wait(self, job: str, statuses: set[str], timeout: float = 3600) -> dict:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            data = self(f"/api/jobs/{job}")
+            if data["status"] in statuses:
+                return data
+            time.sleep(1)
+        raise TimeoutError(job)
 
 
 def main() -> None:
+    samples = ROOT / "samples"
+    if not samples.is_dir():
+        raise SystemExit("run `make samples` first")
     tmp = Path(tempfile.mkdtemp(prefix="photosift-shots-"))
-    os.environ["PHOTOSIFT_HOME"] = str(tmp / "home")
-
-    import uvicorn
-    from PIL import Image
-    from playwright.sync_api import sync_playwright
-    from sample_library import build
-
-    from photosift.config import JobSettings, SourceSpec
-    from photosift.jobs import JobManager
-    from photosift.server import create_app
-    from photosift.vision import auth_status
-
     library = tmp / "Photos de famille"
-    build(library)
-    second = tmp / "NAS-Photos"
-    shutil.copytree(library, second)
-    vision = "all" if auth_status()["ok"] else "off"
-    print(f"Claude: {vision}")
-
-    manager = JobManager()
-    settings = JobSettings(
-        source=SourceSpec(path=str(library)), backup="zip", backup_dir=str(tmp / "backups"), vision=vision
-    )
-    review_job = manager.create(settings, lang="fr")
-    wait(review_job, {"review", "error"})
-    done_job = manager.create(
-        JobSettings(
-            source=SourceSpec(path=str(second)), backup="changes", backup_dir=str(tmp / "backups"), vision=vision
-        ),
-        lang="fr",
-    )
-    wait(done_job, {"review", "error"})
-    manager.apply(done_job.id, {"mode": "trash", "reorganise": True})
-    wait(done_job, {"done", "error"})
-
+    shutil.copytree(samples, library, ignore=shutil.ignore_patterns("manifest.json"))
+    env = {**os.environ, "PHOTOSIFT_HOME": str(tmp / "home"), "PHOTOSIFT_WEB_DIR": str(ROOT / "web")}
+    model = Path.home() / "Library/Application Support/PhotoSift/models"
+    if model.is_dir():  # reuse the downloaded local model instead of fetching it again
+        (tmp / "home").mkdir()
+        os.symlink(model, tmp / "home" / "models")
     port = free_port()
-    server = uvicorn.Server(uvicorn.Config(create_app(manager), host="127.0.0.1", port=port, log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
-    while not server.started:
-        time.sleep(0.05)
-    base = f"http://127.0.0.1:{port}/"
+    server = subprocess.Popen([BIN, "serve", "--no-browser", "--port", str(port), "--key", KEY], env=env)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            api = Api(base)
+            break
+        except OSError:
+            time.sleep(0.1)
+    system = api("/api/system")
+    vision = "all" if system["claude"]["ok"] else "off"
+    prefilter = "embeddings" if system["prefilter"]["available"] else "off"
+    print(f"Claude: {vision}, local pre-sorting: {prefilter}")
+    settings = {"path": str(library), "backup": "zip", "backup_dir": str(tmp / "backups"), "vision": vision,
+                "prefilter": prefilter}
+    review = api("/api/jobs", {"settings": settings, "lang": "fr"})["id"]
+    api.wait(review, {"review", "error"})
     OUT.mkdir(parents=True, exist_ok=True)
 
     def save(page, name):
@@ -88,38 +100,37 @@ def main() -> None:
 
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
-        for scheme in ("light", "dark"):
+        for scheme in ("dark", "light"):
             ctx = browser.new_context(
                 viewport={"width": 1360, "height": 860}, device_scale_factor=2, color_scheme=scheme, locale="fr-FR"
             )
             ctx.add_init_script("localStorage.setItem('ps-lang','fr'); localStorage.setItem('ps-theme','system');")
             page = ctx.new_page()
-
-            page.goto(base)
+            page.goto(f"{base}/?k={KEY}")
             page.wait_for_selector(".job-row")
-            page.wait_for_timeout(600)
+            page.wait_for_timeout(800)
             save(page, f"home-{scheme}")
 
-            page.goto(f"{base}#/job/{review_job.id}")
+            page.goto(f"{base}/?k={KEY}#/job/{review}")
             page.wait_for_selector(".tile img")
-            page.wait_for_timeout(1200)
+            page.wait_for_timeout(1500)
             save(page, f"review-{scheme}")
 
-            if scheme == "light":
-                page.click(".tab.review")
-                page.wait_for_selector(".tile img")
-                page.wait_for_timeout(900)
-                save(page, "review-check-light")
-                page.click(".tab.delete")
-                page.wait_for_timeout(700)
-                screen = page.locator(".tile", has_text="Photo d'écran").first
-                screen.locator(".img").click()
+            if scheme == "dark":
+                page.locator(".tile .img").first.click()
                 page.wait_for_selector(".lightbox img")
                 page.wait_for_timeout(900)
-                save(page, "viewer-light")
+                save(page, "viewer-dark")
                 page.keyboard.press("Escape")
-
-                page.goto(f"{base}#/new")
+                running = api("/api/jobs", {"settings": {**settings, "backup": "none", "reuse": False}, "lang": "fr"})
+                page.goto(f"{base}/?k={KEY}#/job/{running['id']}")
+                page.wait_for_selector(".timeline")
+                page.wait_for_function("document.querySelector('.tl.on') && document.querySelector('.log div')")
+                page.wait_for_timeout(2500)
+                save(page, "progress-dark")
+                api(f"/api/jobs/{running['id']}/cancel", {})
+            else:
+                page.goto(f"{base}/?k={KEY}#/new")
                 page.wait_for_selector(".picker .dirs button")
                 page.fill(".picker-head input", str(library))
                 page.press(".picker-head input", "Enter")
@@ -127,45 +138,11 @@ def main() -> None:
                 page.click("text=Choisir ce dossier")
                 page.click("text=Suivant")
                 page.click("text=Suivant")
-                page.click("summary")
-                page.wait_for_timeout(500)
+                page.wait_for_timeout(600)
                 save(page, "wizard-light")
-
-            page.goto(f"{base}#/job/{done_job.id}")
-            page.wait_for_selector("h1")
-            page.wait_for_timeout(700)
-            save(page, f"done-{scheme}")
-
-            if scheme == "dark":
-                running = manager.create(
-                    JobSettings(source=SourceSpec(path=str(library)), backup="none", vision=vision, reuse=False),
-                    lang="fr",
-                )
-                page.goto(f"{base}#/job/{running.id}")
-                page.wait_for_selector(".timeline")
-                page.wait_for_function("document.querySelector('.tl.on') && document.querySelector('.log div')")
-                page.wait_for_timeout(2500)
-                save(page, "progress-dark")
-                wait(running, {"review", "error"})
-
-            mobile = browser.new_context(
-                viewport={"width": 390, "height": 844},
-                device_scale_factor=3,
-                color_scheme=scheme,
-                is_mobile=True,
-                has_touch=True,
-            )
-            mobile.add_init_script("localStorage.setItem('ps-lang','fr');")
-            m = mobile.new_page()
-            m.goto(f"{base}#/job/{review_job.id}")
-            m.wait_for_selector(".tile img")
-            m.evaluate("document.querySelector('.review-layout main, .gallery').scrollIntoView()")
-            m.wait_for_timeout(900)
-            save(m, f"mobile-{scheme}")
-            mobile.close()
             ctx.close()
         browser.close()
-    server.should_exit = True
+    server.terminate()
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"Screenshots in {OUT}")
 
