@@ -372,7 +372,7 @@ def nas_thumbnail(ctx: Ctx, rel: str) -> Image.Image | None:
                 img = Image.open(io.BytesIO(fh.read()))
                 img.load()
                 return img.convert("RGB")
-        except (OSError, ValueError):
+        except OSError, ValueError:
             continue
     return None
 

@@ -182,7 +182,7 @@ def probe_video(path: Path) -> MediaInfo:
             timeout=30,
         ).stdout
         meta = json.loads(out or "{}")
-    except (subprocess.SubprocessError, json.JSONDecodeError, OSError):
+    except subprocess.SubprocessError, json.JSONDecodeError, OSError:
         return info
     fmt = meta.get("format", {})
     info.duration = float(fmt.get("duration") or 0)
@@ -244,7 +244,7 @@ def video_frame(path: Path, duration: float) -> Image.Image | None:
             if out.exists():
                 with Image.open(out) as frame:
                     return frame.convert("RGB").copy()
-        except (subprocess.SubprocessError, OSError):
+        except subprocess.SubprocessError, OSError:
             return None
     return None
 

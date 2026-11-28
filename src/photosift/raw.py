@@ -131,7 +131,7 @@ def read_metadata(data: bytes) -> dict:
     )
     try:
         out["orientation"] = int(base.get(ExifTags.Base.Orientation, 1) or 1)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         out["orientation"] = 1
     return out
 
@@ -175,7 +175,7 @@ def _with_rawpy(data: bytes) -> Image.Image | None:
                     img.load()
                     return img
                 return Image.fromarray(thumb.data)
-            except (rawpy.LibRawNoThumbnailError, rawpy.LibRawUnsupportedThumbnailError):
+            except rawpy.LibRawNoThumbnailError, rawpy.LibRawUnsupportedThumbnailError:
                 rgb = raw.postprocess(half_size=True, use_camera_wb=True, output_bps=8)
                 return Image.fromarray(rgb)
     except Exception:  # unknown body, truncated file…

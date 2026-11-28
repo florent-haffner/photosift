@@ -76,7 +76,7 @@ class JobManager:
         for path in sorted(self.root.glob("*/job.json")):
             try:
                 record = json.loads(path.read_text())
-            except (OSError, json.JSONDecodeError):
+            except OSError, json.JSONDecodeError:
                 continue
             job = Job(record["id"], path.parent, record)
             if job.status in ACTIVE:  # the app stopped while it was working

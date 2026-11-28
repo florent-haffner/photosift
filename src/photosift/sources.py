@@ -262,7 +262,7 @@ def _mounts(system: str) -> list[dict]:
                             "device": device,
                         }
                     )
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except OSError, ValueError, subprocess.SubprocessError:
         pass
     return found
 

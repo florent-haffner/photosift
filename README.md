@@ -16,7 +16,7 @@ photos de famille, par exemple), dont le back-end classe automatiquement et faci
 
 ## Démarrer
 
-Il faut [uv](https://docs.astral.sh/uv/). `ffmpeg` est facultatif : sans lui, les vidéos sont gardées sans aperçu.
+Il faut [uv](https://docs.astral.sh/uv/) ; il installe lui-même Python 3.14 si besoin. `ffmpeg` est facultatif : sans lui, les vidéos sont gardées sans aperçu.
 
 ```bash
 uv sync
