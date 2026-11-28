@@ -133,7 +133,12 @@ async function api(path, opts = {}) {
   if (!res.ok) { const e = new Error(data.detail || res.statusText); e.status = res.status; throw e; }
   return data;
 }
-const fmtBytes = (b) => { if (!b) return "0 B"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1000))); return `${(b / 1000 ** i).toFixed(i > 1 ? 1 : 0)} ${u[i]}`; };
+const fmtBytes = (b) => {
+  const u = lang === "fr" ? ["o", "Ko", "Mo", "Go", "To"] : ["B", "KB", "MB", "GB", "TB"];
+  if (!b) return `0 ${u[0]}`;
+  const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1000)));
+  return `${new Intl.NumberFormat(lang, { maximumFractionDigits: i > 1 ? 1 : 0 }).format(b / 1000 ** i)} ${u[i]}`;
+};
 const fmtNum = (n) => new Intl.NumberFormat(lang).format(n || 0);
 const fmtDur = (s) => s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
 const fmtDate = (iso) => iso ? new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "—";
