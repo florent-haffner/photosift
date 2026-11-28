@@ -140,6 +140,9 @@ Le détail des stratégies (en place, quick wins, pistes à explorer, mesures de
 
 ## Développement
 
+L'architecture (workflow, données, intégrations, rôle de LangGraph, points d'extension) est décrite dans
+[docs/architecture.md](docs/architecture.md).
+
 ```bash
 make check
 ```
