@@ -58,12 +58,17 @@ def main() -> None:
     print(f"Claude: {vision}")
 
     manager = JobManager()
-    settings = JobSettings(source=SourceSpec(path=str(library)), backup="zip", backup_dir=str(tmp / "backups"),
-                           vision=vision)
+    settings = JobSettings(
+        source=SourceSpec(path=str(library)), backup="zip", backup_dir=str(tmp / "backups"), vision=vision
+    )
     review_job = manager.create(settings, lang="fr")
     wait(review_job, {"review", "error"})
-    done_job = manager.create(JobSettings(source=SourceSpec(path=str(second)), backup="changes",
-                                          backup_dir=str(tmp / "backups"), vision=vision), lang="fr")
+    done_job = manager.create(
+        JobSettings(
+            source=SourceSpec(path=str(second)), backup="changes", backup_dir=str(tmp / "backups"), vision=vision
+        ),
+        lang="fr",
+    )
     wait(done_job, {"review", "error"})
     manager.apply(done_job.id, {"mode": "trash", "reorganise": True})
     wait(done_job, {"done", "error"})
@@ -84,8 +89,9 @@ def main() -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         for scheme in ("light", "dark"):
-            ctx = browser.new_context(viewport={"width": 1360, "height": 860}, device_scale_factor=2,
-                                      color_scheme=scheme, locale="fr-FR")
+            ctx = browser.new_context(
+                viewport={"width": 1360, "height": 860}, device_scale_factor=2, color_scheme=scheme, locale="fr-FR"
+            )
             ctx.add_init_script("localStorage.setItem('ps-lang','fr'); localStorage.setItem('ps-theme','system');")
             page = ctx.new_page()
 
@@ -131,8 +137,10 @@ def main() -> None:
             save(page, f"done-{scheme}")
 
             if scheme == "dark":
-                running = manager.create(JobSettings(source=SourceSpec(path=str(library)), backup="none",
-                                                     vision=vision, reuse=False), lang="fr")
+                running = manager.create(
+                    JobSettings(source=SourceSpec(path=str(library)), backup="none", vision=vision, reuse=False),
+                    lang="fr",
+                )
                 page.goto(f"{base}#/job/{running.id}")
                 page.wait_for_selector(".timeline")
                 page.wait_for_function("document.querySelector('.tl.on') && document.querySelector('.log div')")
@@ -140,8 +148,13 @@ def main() -> None:
                 save(page, "progress-dark")
                 wait(running, {"review", "error"})
 
-            mobile = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=3,
-                                         color_scheme=scheme, is_mobile=True, has_touch=True)
+            mobile = browser.new_context(
+                viewport={"width": 390, "height": 844},
+                device_scale_factor=3,
+                color_scheme=scheme,
+                is_mobile=True,
+                has_touch=True,
+            )
             mobile.add_init_script("localStorage.setItem('ps-lang','fr');")
             m = mobile.new_page()
             m.goto(f"{base}#/job/{review_job.id}")
