@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS items (
     category TEXT, auto_decision TEXT, user_decision TEXT,
     dup_group INTEGER, best_in_group INTEGER DEFAULT 0,
     thumb TEXT, analysed INTEGER DEFAULT 0, error TEXT,
-    applied TEXT, applied_rel TEXT
+    applied TEXT, applied_rel TEXT,
+    companion_of INTEGER
 );
 CREATE INDEX IF NOT EXISTS items_period ON items(period);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -71,6 +72,7 @@ COLUMNS = (
     "error",
     "applied",
     "applied_rel",
+    "companion_of",
 )
 
 DECISION_SQL = "COALESCE(user_decision, auto_decision, 'review')"
@@ -84,6 +86,10 @@ class Catalog:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(items)")}
+        for column, decl in (("companion_of", "INTEGER"),):  # catalogs created by older versions
+            if column not in have:
+                self._db.execute(f"ALTER TABLE items ADD COLUMN {column} {decl}")
 
     def close(self) -> None:
         with self._lock:
@@ -152,7 +158,12 @@ class Catalog:
             raise ValueError(decision)
         with self.tx() as db:
             q = ",".join("?" * len(ids))
-            cur = db.execute(f"UPDATE items SET user_decision=? WHERE id IN ({q})", (decision, *ids))
+            # A RAW and its JPEG are one photo: a decision on either applies to both.
+            cur = db.execute(
+                f"UPDATE items SET user_decision=? WHERE id IN ({q}) OR companion_of IN ({q}) "
+                f"OR id IN (SELECT companion_of FROM items WHERE id IN ({q}))",
+                (decision, *ids, *ids, *ids),
+            )
             return cur.rowcount
 
     # --- meta --------------------------------------------------------------------------------------------

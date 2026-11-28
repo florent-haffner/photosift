@@ -14,6 +14,8 @@ from pathlib import Path, PurePosixPath
 
 from PIL import ExifTags, Image, ImageOps
 
+from .raw import RAW_FORMATS, camera_name, read_raw
+
 try:
     from pillow_heif import register_heif_opener
 
@@ -25,7 +27,7 @@ except ImportError:  # pragma: no cover - optional
 Image.MAX_IMAGE_PIXELS = 400_000_000
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
-RAW_EXT = {".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf"}
+RAW_EXT = set(RAW_FORMATS)
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".3gp", ".mts", ".m2ts", ".webm", ".wmv"}
 
 
@@ -133,7 +135,7 @@ def read_image(data: bytes) -> tuple[Image.Image, MediaInfo]:
         if info.taken_at:
             info.date_source = "exif"
         make, model = str(base.get("Make", "")).strip("\x00 "), str(base.get("Model", "")).strip("\x00 ")
-        info.camera = model if make and model.lower().startswith(make.lower()) else f"{make} {model}".strip()
+        info.camera = camera_name(make, model)
         info.software = str(base.get("Software", "")).strip("\x00 ")
         comment = sub.get("UserComment", b"")
         if isinstance(comment, bytes):
@@ -245,3 +247,14 @@ def video_frame(path: Path, duration: float) -> Image.Image | None:
         except (subprocess.SubprocessError, OSError):
             return None
     return None
+
+
+def read_raw_file(data: bytes) -> tuple[Image.Image | None, MediaInfo]:
+    """RAW counterpart of `read_image`: preview from the embedded JPEG, metadata from the RAW itself."""
+    img, meta = read_raw(data)
+    info = MediaInfo(fmt="raw", camera=camera_name(meta["make"], meta["model"]))
+    if meta["taken_at"]:
+        info.taken_at, info.date_source = meta["taken_at"], "exif"
+    if img is not None:
+        info.width, info.height = img.size
+    return img, info

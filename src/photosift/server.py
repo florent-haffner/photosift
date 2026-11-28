@@ -186,6 +186,7 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
         "thumb",
         "error",
         "applied",
+        "companion_of",
     )
 
     @app.get("/api/jobs/{job_id}/items")
@@ -219,11 +220,20 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
                     f"SELECT dup_group, id FROM items WHERE best_in_group=1 AND dup_group IN ({marks})", groups
                 )
             }
+        ids = [r["id"] for r in rows]
+        with_raw = set()
+        if ids:
+            marks = ",".join("?" * len(ids))
+            with_raw = {
+                r["companion_of"]
+                for r in ctx.catalog.query(f"SELECT companion_of FROM items WHERE companion_of IN ({marks})", ids)
+            }
         out = []
         for r in rows:
             item = {k: r.get(k) for k in ITEM_FIELDS}
             kept = best.get(r["dup_group"])
             item["dup_best_id"] = kept if kept != r["id"] else None
+            item["has_raw"] = r["id"] in with_raw
             out.append(item)
         return out
 

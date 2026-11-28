@@ -8,9 +8,12 @@ from procedurally generated scenes. Every file's expected category is written to
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -210,6 +213,64 @@ def save_jpeg(img: Image.Image, path: Path, when: datetime | None, **kw) -> None
         img.save(path, "JPEG", quality=90)
 
 
+# --- Synthetic camera RAW files -------------------------------------------------------------------------------
+# Real RAW sensor data cannot be faked, but the containers can: what PhotoSift reads (metadata, embedded preview)
+# sits exactly where the cameras put it.
+
+RAW_CAMERAS = {
+    ".CR2": ("Canon", "Canon EOS 5D Mark III"),  # 2012
+    ".CR3": ("Canon", "Canon EOS R6"),  # 2020
+    ".NEF": ("NIKON CORPORATION", "NIKON D750"),  # 2014
+    ".NRW": ("NIKON", "COOLPIX P7800"),  # 2013
+    ".ARW": ("SONY", "ILCE-7M3"),  # 2018
+    ".SR2": ("SONY", "DSLR-A900"),  # 2008
+}
+
+
+def _preview_jpeg(img: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=88)
+    return buf.getvalue()
+
+
+def _box(kind: bytes, payload: bytes) -> bytes:
+    return struct.pack(">I4s", 8 + len(payload), kind) + payload
+
+
+def raw_bytes(img: Image.Image, ext: str, when: datetime, orientation: int = 1) -> bytes:
+    """A RAW-shaped file: TIFF container (CR2/NEF/ARW/…) or ISO-BMFF (CR3) with EXIF and an embedded preview."""
+    make, model = RAW_CAMERAS[ext.upper()]
+    exif = exif_for(when, make=make, model=model)
+    exif[ExifTags.Base.Orientation] = orientation
+    stored = img
+    if orientation == 6:  # cameras store the sensor-oriented preview and flag the rotation
+        stored = img.transpose(Image.Transpose.ROTATE_90)
+    if ext.upper() == ".CR3":
+        ifd0 = Image.Exif()
+        for tag in (ExifTags.Base.Make, ExifTags.Base.Model, ExifTags.Base.Orientation, ExifTags.Base.DateTime):
+            ifd0[tag] = exif[tag]
+        sub = Image.Exif()
+        sub[ExifTags.Base.DateTimeOriginal] = when.strftime("%Y:%m:%d %H:%M:%S")
+        canon = (
+            _box(b"CNCV", b"CanonCR3_001/00.10.00/00.00.00")
+            + _box(b"CMT1", ifd0.tobytes()[6:])
+            + _box(b"CMT2", sub.tobytes()[6:])
+            + _box(b"THMB", b"\x00" * 16 + _preview_jpeg(stored.resize((160, 120))))
+        )
+        moov = _box(b"moov", _box(b"uuid", bytes.fromhex("85c0b687820f11e08111f4ce462b6a48") + canon))
+        prvw = _box(b"PRVW", b"\x00" * 16 + _preview_jpeg(stored))
+        preview = _box(b"uuid", bytes.fromhex("eaf42b5e1c984b88b9fbb7dc406e4d16") + b"\x00" * 8 + prvw)
+        return _box(b"ftyp", b"crx \x00\x00\x00\x01crx isom") + moov + preview + _box(b"mdat", os.urandom(4096))
+    buf = io.BytesIO()
+    stored.resize((160, 120)).save(buf, "TIFF", exif=exif)  # IFD0 thumbnail + EXIF, like the real thing
+    return buf.getvalue() + _preview_jpeg(stored) + os.urandom(4096)  # then the large preview and "sensor data"
+
+
+def save_raw(img: Image.Image, path: Path, when: datetime, orientation: int = 1) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw_bytes(img, path.suffix, when, orientation))
+
+
 def build(root: Path) -> dict[str, str]:
     if root.exists():
         shutil.rmtree(root)
@@ -280,6 +341,28 @@ def build(root: Path) -> dict[str, str]:
     rel = "WhatsApp Images/IMG-20240105-WA0003.jpg"
     save_jpeg(meme(), root / rel, None)
     expected[rel] = "meme"
+
+    # Camera RAW: Canon (CR2/CR3 with its JPEG companion), Nikon, Sony; one blurry and one shot in portrait
+    save_raw(photos[3 % len(photos)], root / "DCIM/100CANON/IMG_2001.CR3", datetime(2024, 7, 2, 9, 15))
+    save_jpeg(
+        photos[3 % len(photos)],
+        root / "DCIM/100CANON/IMG_2001.JPG",
+        datetime(2024, 7, 2, 9, 15),
+        make="Canon",
+        model="Canon EOS R6",
+    )
+    expected["DCIM/100CANON/IMG_2001.CR3"] = "photo"
+    expected["DCIM/100CANON/IMG_2001.JPG"] = "photo"
+    save_raw(scene(21), root / "RAW/2012/_MG_0420.CR2", datetime(2012, 9, 8, 16, 40))
+    expected["RAW/2012/_MG_0420.CR2"] = "photo"
+    save_raw(scene(22), root / "RAW/2016/DSC_0815.NEF", datetime(2016, 5, 4, 10, 20, 30), orientation=6)
+    expected["RAW/2016/DSC_0815.NEF"] = "photo"
+    save_raw(scene(23).filter(ImageFilter.GaussianBlur(10)), root / "RAW/2019/DSC01234.ARW", datetime(2019, 3, 3, 12))
+    expected["RAW/2019/DSC01234.ARW"] = "blurry"
+    save_raw(scene(24), root / "RAW/2013/DSCN0007.NRW", datetime(2013, 6, 1, 8, 0))
+    expected["RAW/2013/DSCN0007.NRW"] = "photo"
+    save_raw(scene(25), root / "RAW/2009/DSC00042.SR2", datetime(2009, 12, 24, 20, 0))
+    expected["RAW/2009/DSC00042.SR2"] = "photo"
 
     # Videos (when ffmpeg is present)
     if shutil.which("ffmpeg"):

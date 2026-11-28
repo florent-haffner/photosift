@@ -184,3 +184,47 @@ def test_catalog_decisions(tmp_path):
 def test_i18n_falls_back_to_english():
     assert tr("de", "low sharpness ({s})", s=3) == "low sharpness (3)"
     assert tr("fr", "low sharpness ({s})", s=3) == "netteté faible (3)"
+
+
+@pytest.mark.parametrize("ext", [".CR2", ".CR3", ".NEF", ".NRW", ".ARW", ".SR2"])
+def test_raw_formats(ext):
+    from sample_library import RAW_CAMERAS, raw_bytes
+
+    from photosift.media import read_raw_file
+
+    when = datetime(2015, 6, 7, 8, 9, 10)
+    img, info = read_raw_file(raw_bytes(scene(5), ext, when))
+    assert img is not None and img.size == (1600, 1200)
+    assert info.taken_at == when and info.date_source == "exif"
+    model = RAW_CAMERAS[ext][1]
+    assert info.camera.endswith(model.split()[-1])
+
+
+def test_raw_portrait_orientation():
+    from sample_library import raw_bytes
+
+    from photosift.media import read_raw_file
+
+    img, _ = read_raw_file(raw_bytes(scene(5), ".NEF", datetime(2016, 1, 1), orientation=6))
+    assert img.size == (1600, 1200), "the stored sideways preview is turned upright"
+
+
+def test_camera_names():
+    from photosift.raw import camera_name
+
+    assert camera_name("NIKON CORPORATION", "NIKON D850") == "NIKON D850"
+    assert camera_name("Canon", "Canon EOS R5") == "Canon EOS R5"
+    assert camera_name("SONY", "ILCE-7M4") == "Sony ILCE-7M4"
+    assert camera_name("", "X") == "X"
+
+
+def test_raw_and_jpeg_pairs_share_decisions(tmp_path):
+    from photosift.pipeline import link_companions
+
+    cat = Catalog(tmp_path / "c.sqlite")
+    cat.add_entries([("a/IMG_1.JPG", "image", 1, 0.0), ("a/IMG_1.CR3", "raw", 1, 0.0), ("a/IMG_2.NEF", "raw", 1, 0.0)])
+    assert link_companions(cat) == 1
+    by = {r["rel"]: r for r in cat.items()}
+    assert by["a/IMG_1.CR3"]["companion_of"] == by["a/IMG_1.JPG"]["id"]
+    assert cat.set_user_decision([by["a/IMG_1.CR3"]["id"]], "delete") == 2
+    assert {r["rel"]: r["decision"] for r in cat.items()}["a/IMG_1.JPG"] == "delete"

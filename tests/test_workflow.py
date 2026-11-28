@@ -58,6 +58,10 @@ def test_full_workflow_apply_and_undo(home, library, expected, tmp_path, fake_cl
             continue
         assert cats[rel] == cat, rel
     assert fake_claude, "Claude was asked"
+    pair = {r["rel"]: r for r in ctx.catalog.items("rel LIKE 'DCIM/100CANON/%'")}
+    assert pair["DCIM/100CANON/IMG_2001.CR3"]["companion_of"] == pair["DCIM/100CANON/IMG_2001.JPG"]["id"]
+    assert pair["DCIM/100CANON/IMG_2001.CR3"]["id"] not in fake_claude, "the RAW of a pair is not sent twice"
+    assert ctx.catalog.item(pair["DCIM/100CANON/IMG_2001.CR3"]["id"])["camera"] == "Canon EOS R6"
     assert ctx.catalog.get_meta("backup")["files"] == len(before)
 
     # the user keeps the receipt and the meme, then applies in trash mode with re-filing by date

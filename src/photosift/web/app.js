@@ -46,7 +46,7 @@ const T = {
     confirm_remove: "Remove this cleanup from the list? Your photos and backups are not touched.", err: "Something went wrong",
     cat: { photo: "Photo", screenshot: "Screenshot", screen_photo: "Photo of a screen", blurry: "Blurry", accidental: "Accidental", duplicate: "Duplicate", document: "Document", meme: "Meme / received", video: "Video", pending: "Pending" },
     ffmpeg_missing: "ffmpeg is not installed: videos are kept without preview.",
-    load_more: "Show more ({n} left)",
+    load_more: "Show more ({n} left)", raw_pair: "RAW and JPEG of the same shot: kept or removed together", pairs: "{n} with JPEG",
     kept_copy: "Copy that stays", kept_copy_d: "The best shot of this group is kept.",
   },
   fr: {
@@ -92,7 +92,7 @@ const T = {
     cat: { photo: "Photo", screenshot: "Capture d'écran", screen_photo: "Photo d'écran", blurry: "Floue", accidental: "Ratée", duplicate: "Doublon", document: "Document", meme: "Mème / reçue", video: "Vidéo", pending: "En attente" },
     ffmpeg_missing: "ffmpeg n'est pas installé : les vidéos sont gardées sans aperçu.",
     patterns: { "year folders": "dossiers par année", "dated folders": "dossiers datés", "camera roll": "pellicule d'appareil", "WhatsApp media": "médias WhatsApp", "screenshots mixed in": "captures mélangées", "flat folder": "dossier à plat" },
-    load_more: "Afficher plus ({n} restants)",
+    load_more: "Afficher plus ({n} restants)", raw_pair: "RAW et JPEG de la même prise : gardés ou écartés ensemble", pairs: "{n} avec JPEG",
     kept_copy: "Copie conservée", kept_copy_d: "La meilleure photo de ce groupe est gardée.",
   },
 };
@@ -453,6 +453,7 @@ function viewJob(app, id) {
       h("div", { class: "grid-3", style: "grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px" },
         h("div", { class: "stat" }, h("div", { class: "v" }, fmtNum(st.kinds.image || 0)), h("div", { class: "k" }, t("images"))),
         h("div", { class: "stat" }, h("div", { class: "v" }, fmtNum(st.kinds.video || 0)), h("div", { class: "k" }, t("videos_n"))),
+        st.kinds.raw ? h("div", { class: "stat" }, h("div", { class: "v" }, fmtNum(st.kinds.raw)), h("div", { class: "k" }, "RAW", st.raw_pairs ? ` · ${t("pairs", { n: fmtNum(st.raw_pairs) })}` : "")) : null,
         h("div", { class: "stat" }, h("div", { class: "v" }, fmtBytes(inv.bytes)), h("div", { class: "k" }, `${fmtNum(inv.files)} ${t("files")}`))),
       st.patterns?.length ? h("div", { class: "row" }, st.patterns.map((p) => h("span", { class: "chip" }, (T[lang].patterns || {})[p] || p))) : null,
       h("div", {}, h("div", { class: "faint", style: "margin-bottom:4px" }, t("folders")),
@@ -558,6 +559,7 @@ function viewJob(app, id) {
           it.thumb ? h("img", { src: `/api/jobs/${id}/thumb/${it.id}`, loading: "lazy", alt: it.ai_caption || "" }) : h("div", { style: "display:grid;place-items:center;height:100%;font-size:36px" }, it.kind === "video" ? "🎬" : "🖼")),
         h("span", { class: "chip badge" }, catLabel(it.category)),
         it.kind === "video" ? h("span", { class: "chip vid" }, "▶ ", it.duration ? `${Math.round(it.duration)}s` : "") : null,
+        it.kind === "raw" || it.has_raw ? h("span", { class: "chip vid", title: it.companion_of || it.has_raw ? t("raw_pair") : "" }, it.kind === "raw" ? (it.companion_of ? "RAW ⇄" : "RAW") : "+RAW") : null,
         h("div", { class: "meta" }, h("div", { class: "reason", title: reason }, reason || "—")),
         h("div", { class: "acts" },
           h("button", { class: "k" + (it.decision === "keep" ? " on" : ""), onclick: () => decide([it], "keep") }, "✓ ", t("keep")),

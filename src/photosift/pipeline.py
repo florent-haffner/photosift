@@ -30,6 +30,7 @@ from .media import (
     kind_of,
     probe_video,
     read_image,
+    read_raw_file,
     thumbnail,
     video_frame,
 )
@@ -153,6 +154,7 @@ def explore(ctx: Ctx) -> dict:
         by_ext[rel.suffix.lower()] += 1
         rows.append((f["rel"], kind, f["size"], f["mtime"]))
     ctx.catalog.add_entries(rows)
+    pairs = link_companions(ctx.catalog)
 
     depth = max((len(PurePosixPath(f["rel"]).parts) for f in files), default=1) - 1
     patterns = _layout_patterns([f["rel"] for f in files])
@@ -163,8 +165,11 @@ def explore(ctx: Ctx) -> dict:
         "folder_count": len(folders),
         "max_depth": depth,
         "patterns": patterns,
+        "raw_pairs": pairs,
     }
     ctx.catalog.set_meta("structure", summary)
+    if pairs:
+        ctx.log(ctx.t("{n} RAW files are paired with their JPEG: they will be judged together", n=pairs))
     ctx.log(
         ctx.t(
             "Library layout: {patterns}; {img} images, {vid} videos, {raw} RAW, {other} other files",
@@ -176,6 +181,20 @@ def explore(ctx: Ctx) -> dict:
         )
     )
     return summary
+
+
+def link_companions(catalog: Catalog) -> int:
+    """Pair RAW files with the JPEG/HEIC the camera wrote next to them (same folder, same name)."""
+    groups: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for r in catalog.query("SELECT id, rel, kind FROM items"):
+        groups[str(PurePosixPath(r["rel"]).with_suffix("")).lower()][r["kind"]].append(r["id"])
+    updates = []
+    for kinds in groups.values():
+        if kinds.get("raw") and kinds.get("image"):
+            primary = min(kinds["image"])
+            updates += [(rid, {"companion_of": primary}) for rid in kinds["raw"]]
+    catalog.update_many(updates)
+    return len(updates)
 
 
 def _layout_patterns(rels: list[str]) -> list[str]:
@@ -275,14 +294,7 @@ def analyse_one(ctx: Ctx, row: dict) -> dict:
         with ctx.source.open(rel) as src:
             data = src.read()
         sha.update(data)
-        try:
-            img, info = read_image(data)
-        except Exception:
-            if kind != "raw":
-                raise
-            from .media import MediaInfo
-
-            info, img = MediaInfo(), None
+        img, info = read_raw_file(data) if kind == "raw" else read_image(data)
         fields.update(camera=info.camera, software=info.software)
 
     taken, source = info.taken_at, info.date_source
@@ -325,7 +337,7 @@ def find_duplicates(ctx: Ctx, max_distance: int = 6, window_s: int = 900) -> dic
     rows = ctx.catalog.query(
         "SELECT id, rel, kind, sha1, dhash, taken_at, sharpness, width, height, size, heur_category, heur_conf "
         "FROM items "
-        "WHERE error IS NULL AND sha1 IS NOT NULL ORDER BY taken_at"
+        "WHERE error IS NULL AND sha1 IS NOT NULL AND companion_of IS NULL ORDER BY taken_at"
     )
     parent = {r["id"]: r["id"] for r in rows}
 
@@ -409,7 +421,7 @@ def vision_candidates(ctx: Ctx) -> list[dict]:
         return []
     base = (
         "SELECT * FROM items WHERE error IS NULL AND thumb IS NOT NULL AND ai_category IS NULL "
-        "AND NOT (heur_category='duplicate' AND heur_conf>=0.99)"
+        "AND NOT (heur_category='duplicate' AND heur_conf>=0.99) AND companion_of IS NULL"
     )
     if mode == "uncertain":
         base += " AND (heur_conf < 0.9 AND NOT (heur_category='photo' AND heur_conf>=0.75))"
@@ -565,6 +577,13 @@ def organise(ctx: Ctx) -> dict:
             )
         )
     ctx.catalog.update_many(updates)
+    # RAW files shot together with a JPEG follow the JPEG's verdict: same photo, same fate.
+    ctx.catalog.query(
+        """UPDATE items SET category = p.category, auto_decision = p.auto_decision,
+               heur_reason = p.heur_reason, ai_reason = p.ai_reason, ai_caption = p.ai_caption, period = p.period
+           FROM (SELECT id, category, auto_decision, heur_reason, ai_reason, ai_caption, period FROM items) AS p
+           WHERE items.companion_of = p.id AND items.error IS NULL"""
+    )
     totals = ctx.catalog.totals()
     ctx.log(
         ctx.t(

@@ -59,6 +59,7 @@ FR = {
     "WhatsApp media": "médias WhatsApp",
     "screenshots mixed in": "captures mélangées aux photos",
     "flat folder": "dossier à plat",
+    "{n} RAW files are paired with their JPEG: they will be judged together": "{n} fichiers RAW sont associés à leur JPEG : ils seront jugés ensemble",
 }
 
 TABLES = {"fr": FR}
