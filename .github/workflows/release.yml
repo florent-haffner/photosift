@@ -1,5 +1,6 @@
-# Publishes PhotoSift in the GitHub release of the tag: .dmg for macOS (Apple Silicon), .msi and .exe for
-# Windows, .deb and AppImage for Linux. The tag must match the workspace version (Cargo.toml).
+# Builds PhotoSift in the GitHub release of the tag: .exe for Windows, .deb and AppImage for Linux. The tag must match
+# the workspace version (Cargo.toml). The release is a draft: the macOS .dmg is built on a Mac (a macOS runner minute
+# counts ten times), and uploading it publishes the release: `make release-macos UPLOAD=1`.
 name: Release
 
 on:
@@ -25,7 +26,7 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "PhotoSift $GITHUB_REF_NAME"
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "PhotoSift $GITHUB_REF_NAME"
 
   bundle:
     name: ${{ matrix.name }}
@@ -34,7 +35,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple Silicon), os: macos-latest, features: "" }
           - { name: Linux x86_64, os: ubuntu-24.04, features: "" }
           - { name: Windows x86_64, os: windows-latest, features: "" }
     runs-on: ${{ matrix.os }}
@@ -67,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(target/release/packages/{*.dmg,*.exe,*.deb,*.AppImage})
+          files=(target/release/packages/{*.exe,*.deb,*.AppImage})
           for f in "${files[@]}"; do
             if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"; else shasum -a 256 "$f" > "$f.sha256"; fi
           done

@@ -9,7 +9,7 @@ CARGO ?= $(firstword $(wildcard $(addsuffix /cargo,$(RUST_BIN))) cargo)
 FEATURES ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help run check fmt fmt-check lint test test-gpu bundle install model status calibrate samples \
+.PHONY: help run check fmt fmt-check lint test test-gpu bundle install release-macos model status calibrate samples \
         screenshots ci push clean
 
 help: ## List the tasks
@@ -47,6 +47,9 @@ else
 	@echo "Installers are in target/release/packages/"
 endif
 
+release-macos: ## macOS: build the .dmg of a tag (TAG=, default: the version), upload and publish with UPLOAD=1
+	scripts/release_macos.sh $(TAG) $(if $(UPLOAD),--upload)
+
 model: ## Download the local image model (SigLIP fp16, ~190 MB, once)
 	$(CARGO) run --release -p photosift-cli -- model
 
@@ -63,7 +66,7 @@ screenshots: ## Regenerate docs/screenshots from a real cleanup of ./samples (th
 	$(CARGO) build --release -p photosift-cli -p photosift-app
 	scripts/screenshots.sh
 
-ci: ## Run the GitHub CI on the current branch (checks + installers for the three systems), then `gh run watch`
+ci: ## Run the GitHub CI on the current branch (checks + installers for Linux and Windows), then `gh run watch`
 	gh workflow run ci.yml --ref $$(git branch --show-current)
 
 push: ## Push the current branch

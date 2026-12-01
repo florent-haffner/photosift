@@ -166,5 +166,5 @@ l'état d'un tri toutes les 500 ms pendant qu'il travaille.
 | `make test-gpu` | Le vrai SigLIP sur le GPU de la machine, comparé au modèle de référence |
 | `make calibrate DIR=…` | Pré-tri face à Claude sur un échantillon d'une vraie photothèque (ne modifie rien) |
 | `make samples` | Une photothèque de test libre de droits (Openverse, raw.pixls.us) dans `samples/` |
-| CI (`.github/workflows/ci.yml`) | Les mêmes vérifications et les installateurs sur macOS, Linux et Windows, gardés comme artefacts |
-| Release (`release.yml`) | Au tag `vX.Y.Z` : `.dmg`, `.exe`, `.deb` et AppImage dans la release GitHub, chacun avec son `.sha256` ; ces versions-là cherchent les mises à jour |
+| CI (`.github/workflows/ci.yml`) | Les mêmes vérifications et les installateurs sur Linux et Windows, gardés comme artefacts (macOS : `make check bundle` sur un Mac) |
+| Release (`release.yml`) | Au tag `vX.Y.Z` : `.exe`, `.deb` et AppImage dans une release GitHub en brouillon, chacun avec son `.sha256` ; sur un Mac, `make release-macos UPLOAD=1` construit le `.dmg` depuis les sources du tag, l'envoie et publie ; ces versions-là cherchent les mises à jour |

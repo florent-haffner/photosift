@@ -1,5 +1,6 @@
 # Rust
 target/
+dist/
 app/gen/
 
 # Local data
