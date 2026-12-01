@@ -184,7 +184,7 @@ make run
 |---|---|
 | `make check` | Formatage, clippy sans avertissement, tests du moteur et de l'interface (egui_kittest), sans Claude, réseau ni GPU |
 | `make run` | L'application de bureau |
-| `make bundle`, `make install` | Les installateurs de ce système dans `target/release/packages/` ; sur Mac, `install` copie l'app dans `/Applications` |
+| `make bundle`, `make install` | Les installateurs de ce système dans `dist/packages/` ; sur Mac, `install` copie l'app dans `/Applications` |
 | `make ci` | La CI GitHub sur la branche courante : vérifications et installateurs de Linux et Windows |
 | `make model`, `make test-gpu` | Télécharger SigLIP ; le vérifier sur le GPU face au modèle de référence |
 | `make samples` | Une photothèque de test sous licence libre dans `samples/` (Openverse, raw.pixls.us) |

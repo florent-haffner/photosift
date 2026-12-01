@@ -21,21 +21,20 @@ if [ $UPLOAD = 1 ] && [ "$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$
   echo "✗ Tag absent from origin, or different there: $TAG" >&2; exit 1
 fi
 
-# The tag's own sources, whatever is uncommitted here. Its build cache is kept between releases.
+# The tag's own sources, whatever is uncommitted here.
 SRC=$ROOT/target/release-macos-src
-CACHE=$ROOT/target/release-macos
 finish() {
   cd "$ROOT"
-  [ ! -d "$SRC/target" ] || mv "$SRC/target" "$CACHE"
   git worktree remove --force "$SRC" 2>/dev/null || true
 }
 mkdir -p "$ROOT/target"
 mkdir "$SRC.lock" 2>/dev/null || { echo "✗ $SRC.lock" >&2; exit 1; }
-trap 'finish; rmdir "$SRC.lock"' EXIT
+trap 'finish; rmdir "$SRC.lock"; rmdir "$ROOT/target" 2>/dev/null || true' EXIT
 trap 'exit 130' INT TERM
 finish # left by an interrupted run
 git worktree add --quiet --detach "$SRC" "$TAG"
-[ ! -d "$CACHE" ] || mv "$CACHE" "$SRC/target"
+# The worktree and what it compiled are deleted at the end.
+export KEEP_TARGET=1
 OUT=$ROOT/dist/$TAG
 rm -rf "$OUT"
 mkdir -p "$OUT"
