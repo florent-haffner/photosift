@@ -1,131 +1,130 @@
-# Stratégies pour réduire une photothèque
+# Strategies to slim down a photo library
 
-Ce document suit ce que PhotoSift sait déjà faire, les quick wins intégrés, et les pistes encore à explorer. Il est
-à mettre à jour à chaque nouvelle stratégie.
+This document tracks what PhotoSift can already do, the quick wins built in, and the ideas still to explore. It is to
+be updated with each new strategy.
 
-Chaque stratégie produit une **suggestion** : garder, supprimer ou vérifier. Rien ne bouge avant ta revue, et
-l'application reste annulable.
+Each strategy produces a **suggestion**: keep, delete or check. Nothing moves before your review, and applying can
+always be undone.
 
-- **Garde-fous communs**
-  - Une suppression proposée avec une confiance inférieure à 0,6 passe en « à vérifier ».
-  - La politique est réglable par type de photo.
-  - Les photos gardées contre la suggestion le restent aux tris suivants.
-- **Légende des tableaux**
-  - Gain : nombre de fichiers ou octets récupérables.
-  - Risque : probabilité de proposer la suppression d'une photo qui compte.
-  - Effort : coût de développement.
+- **Shared safeguards**
+  - A proposed deletion with a confidence below 0.6 becomes "to check".
+  - The policy can be set per type of photo.
+  - Photos kept against the suggestion stay kept in later cleanups.
+- **Table legend**
+  - Gain: number of files or bytes recoverable.
+  - Risk: probability of proposing to delete a photo that matters.
+  - Effort: development cost.
 
-## 1. Déjà en place
+## 1. Already in place
 
-| Stratégie | Détection | Par défaut | Limites connues |
+| Strategy | Detection | By default | Known limits |
 |---|---|---|---|
-| Captures d'écran | Nom (FR, EN, DE, ES, IT, CN, JP), marqueur iOS/macOS, taille d'écran exacte sans données d'appareil, puis Claude | Supprimer | Une capture renommée et sans métadonnées dépend de Claude seul |
-| Enregistrements d'écran | Nom du fichier, image vue par Claude | Supprimer | |
-| Photos d'écran | Claude (moiré, reflets, cadre) | Supprimer | En mode « seulement les douteuses », une photo d'appareil nette n'est pas montrée à Claude |
-| Photos floues | Netteté des zones les plus nettes (le bokeh n'est pas pénalisé), puis Claude | Supprimer | Si Claude dit flou mais que les pixels sont très nets, la photo passe en « à vérifier » |
-| Photos ratées | Image presque uniforme, puis Claude | Supprimer | |
-| Copies exactes | Empreinte SHA-1, dans toute la photothèque | Supprimer la copie | L'original est préféré à une copie rangée dans un dossier « Backup » |
-| Rafales presque identiques | dHash proche, 15 min d'écart maximum | Supprimer sauf la meilleure | Meilleure = netteté × résolution, sans juger les yeux ou le sourire |
-| Documents à archiver | Claude (identité, contrat, ordonnance…) | À vérifier | |
-| Mèmes, images reçues | Claude | À vérifier | |
-| Paires RAW + JPEG | Même dossier, même nom | Jugées ensemble | Protège, ne réduit rien |
-| Entretien régulier | Mémoire par photothèque : analyses, verdicts Claude, choix de l'utilisateur | | Un nouveau tri ne traite que les nouveautés |
+| Screenshots | Name (FR, EN, DE, ES, IT, CN, JP), iOS/macOS marker, exact screen size without camera data, then Claude | Delete | A renamed screenshot without metadata depends on Claude alone |
+| Screen recordings | File name, image seen by Claude | Delete | |
+| Photos of screens | Claude (moiré, reflections, frame) | Delete | In "only doubtful ones" mode, a sharp camera photo is not shown to Claude |
+| Blurry photos | Sharpness of the sharpest areas (bokeh is not penalised), then Claude | Delete | If Claude says blurry but the pixels are very sharp, the photo becomes "to check" |
+| Failed photos | Nearly uniform image, then Claude | Delete | |
+| Exact copies | SHA-1 fingerprint, across the whole library | Delete the copy | The original is preferred over a copy filed in a "Backup" folder |
+| Near-identical bursts | Close dHash, 15 min apart at most | Delete all but the best | Best = sharpness × resolution, without judging eyes or smiles |
+| Documents to archive | Claude (ID, contract, prescription…) | To check | |
+| Memes, received images | Claude | To check | |
+| RAW + JPEG pairs | Same folder, same name | Judged together | Protects, reduces nothing |
+| Regular maintenance | Memory per library: analyses, Claude's verdicts, the user's choices | | A new cleanup only processes what is new |
 
-## 2. Quick wins intégrés (novembre 2026)
+## 2. Quick wins built in (November 2026)
 
-| Quick win | Ce qui change | Par défaut |
+| Quick win | What changes | By default |
 |---|---|---|
-| **Tous les cœurs** | L'analyse utilise autant de threads que de cœurs (32 au maximum) au lieu de 6 | |
-| **JPEG décodés en taille réduite** | Mise à l'échelle DCT (1/2, 1/4, 1/8) jusqu'à 1 280 px minimum ; la taille d'origine reste celle affichée | |
-| **Live Photos** | Le `.MOV` voisin d'une photo de même nom suit son sort : supprimé avec elle ; si elle est gardée, la politique `live_motion` décide | Garder. Passer `live_motion` à « supprimer » pour ne garder que les photos fixes |
-| **Vidéos accidentelles** | Moins de 1,5 s, ou première image noire ou masquée. Un verdict « ratée » de Claude ne supprime jamais une vidéo seul, car il n'en voit qu'une image | À vérifier |
-| **Déchets techniques** | Fichiers vides, images de moins de 256 px (icônes, stickers, vignettes). Jamais envoyés à Claude, et jamais considérés comme la « meilleure version » d'un doublon | Supprimer |
-| **Documents éphémères** | Claude distingue désormais `ephemeral` (ticket, place de parking, horaires, étiquette, tableau blanc) de `document` (identité, contrat, ordonnance) | À vérifier |
-| **Images reçues** | Un dossier WhatsApp, Messenger, Telegram, Signal ou « reçu » est signalé à Claude comme indice | |
+| **All cores** | Analysis uses as many threads as cores (32 at most) instead of 6 | |
+| **JPEGs decoded at reduced size** | DCT scaling (1/2, 1/4, 1/8) down to 1,280 px minimum; the original size remains the one shown | |
+| **Live Photos** | The neighbouring `.MOV` of a photo with the same name follows its fate: deleted with it; if it is kept, the `live_motion` policy decides | Keep. Set `live_motion` to "delete" to keep only still photos |
+| **Accidental videos** | Less than 1.5 s, or a black or covered first frame. A "failed" verdict from Claude never deletes a video on its own, as it only sees one frame | To check |
+| **Technical junk** | Empty files, images under 256 px (icons, stickers, thumbnails). Never sent to Claude, and never considered the "best version" of a duplicate | Delete |
+| **Short-lived documents** | Claude now distinguishes `ephemeral` (receipt, parking spot, timetable, label, whiteboard) from `document` (ID, contract, prescription) | To check |
+| **Received images** | A WhatsApp, Messenger, Telegram, Signal or "received" folder is flagged to Claude as a hint | |
 
-### Performance mesurée (M5 Pro, 18 cœurs, photos 12 MP)
+### Measured performance (M5 Pro, 18 cores, 12 MP photos)
 
-| | Avant | Après |
+| | Before | After |
 |---|---|---|
-| JPEG, par photo, 1 cœur | 103 ms | **55 ms** |
-| JPEG seuls, 18 cœurs | 86 photos/s | **151 photos/s** (100 000 en environ 11 min) |
-| JPEG + HEIC mélangés, réglages par défaut | 11,7 photos/s | **26,5 photos/s** |
-| HEIC seuls | 16 photos/s | 16,6 photos/s (le décodage HEIC reste le goulot local) |
+| JPEG, per photo, 1 core | 103 ms | **55 ms** |
+| JPEG only, 18 cores | 86 photos/s | **151 photos/s** (100,000 in about 11 min) |
+| Mixed JPEG + HEIC, default settings | 11.7 photos/s | **26.5 photos/s** |
+| HEIC only | 16 photos/s | 16.6 photos/s (HEIC decoding remains the local bottleneck) |
 
-Version Rust 0.3, mêmes photos de test (fichiers 12 MP synthétiques, temps total de la commande `scan`, démarrage
-compris) :
+Rust version 0.3, same test photos (synthetic 12 MP files, total time of the `scan` command, startup included):
 
 | | Python 0.2 | Rust 0.3 |
 |---|---|---|
-| 960 JPEG | 5,6 s | **5,1 s** (décodage seul : 263 photos/s, 46 ms par photo sur 1 cœur) |
-| 120 HEIC | 7,2 s | **2,6 s** (ImageIO, décodeur matériel d'Apple) |
-| Démarrage | environ 1 s (imports) | instantané |
+| 960 JPEGs | 5.6 s | **5.1 s** (decoding alone: 263 photos/s, 46 ms per photo on 1 core) |
+| 120 HEICs | 7.2 s | **2.6 s** (ImageIO, Apple's hardware decoder) |
+| Startup | about 1 s (imports) | instant |
 
-Pour 100 000 photos, le poste dominant reste Claude : environ 8 h en mode « chaque photo ».
+For 100,000 photos, the dominant item remains Claude: about 8 h in "every photo" mode.
 
-## 2 bis. Pré-tri local sur GPU (novembre 2026)
+## 2 bis. Local pre-sorting on the GPU (November 2026)
 
-Le but est d'envoyer à Claude seulement les photos douteuses. C'est une cascade aux règles explicites :
+The goal is to send Claude only the doubtful photos. It is a cascade with explicit rules:
 
-| Niveau | Outil | Ce qu'il a le droit de décider seul |
+| Level | Tool | What it may decide on its own |
 |---|---|---|
-| 1 | **SigLIP** (base, patch 16, 224 px ; encodeur d'images ONNX en fp16, 186 Mo) sur le GPU par WebGPU (Metal, Direct3D 12, Vulkan), CPU sinon | « Photo ordinaire → garder » et « capture d'écran », au-delà d'un seuil, et seulement pour les photos que l'analyse locale n'a pas déjà signalées (floue, ratée, doublon, fichier inutile…) |
-| 2 | **VLM local** via Ollama, facultatif (ex. Qwen 3.6 27B sur le Mac) | Une catégorie, seulement si elle **concorde** avec la meilleure hypothèse du niveau 1 |
-| 3 | **Claude** | Tout le reste, et c'est lui qui fournit les verdicts d'apprentissage |
+| 1 | **SigLIP** (base, patch 16, 224 px; ONNX image encoder in fp16, 186 MB) on the GPU through WebGPU (Metal, Direct3D 12, Vulkan), otherwise CPU | "Ordinary photo → keep" and "screenshot", above a threshold, and only for photos the local analysis has not already flagged (blurry, failed, duplicate, useless file…) |
+| 2 | **Local VLM** through Ollama, optional (e.g. Qwen 3.6 27B on the Mac) | A category, only if it **agrees** with level 1's best hypothesis |
+| 3 | **Claude** | Everything else, and it provides the training verdicts |
 
-- **Apprentissage** : dès qu'une photothèque a au moins 150 verdicts de Claude, une régression logistique apprise sur
-  leurs embeddings remplace le zéro-shot. Ses seuils sont recalibrés en validation croisée pour atteindre 99 %
-  d'accord avec Claude ; si ce n'est pas atteignable, le niveau 1 ne décide plus rien seul. Seuls les verdicts de
-  Claude servent à l'entraînement, jamais les décisions locales.
-- **Cache** : les embeddings sont gardés par empreinte dans la mémoire de la photothèque.
-- **Visibilité** : la revue indique « Pré-tri local » au lieu de « Claude » pour les verdicts locaux.
-- **Calibration** : `make calibrate DIR=… N=1500`. La commande ne modifie rien. Elle fait juger un échantillon
-  par Claude, puis compare le zéro-shot et la tête apprise : part décidée seule, accord avec Claude, seuils.
+- **Learning**: as soon as a library has at least 150 verdicts from Claude, a logistic regression trained on their
+  embeddings replaces the zero-shot. Its thresholds are recalibrated by cross-validation to reach 99 % agreement with
+  Claude; if that cannot be reached, level 1 no longer decides anything on its own. Only Claude's verdicts are used for
+  training, never local decisions.
+- **Cache**: embeddings are kept by fingerprint in the library's memory.
+- **Visibility**: the review shows "Local pre-sorting" instead of "Claude" for local verdicts.
+- **Calibration**: `make calibrate DIR=… N=1500`. The command changes nothing. It has Claude judge a sample, then
+  compares the zero-shot and the learned head: share decided alone, agreement with Claude, thresholds.
 
-Mesures sur le M5 Pro :
+Measurements on the M5 Pro:
 
-| | Résultat |
+| | Result |
 |---|---|
-| SigLIP, version Python 0.2 (PyTorch, GPU MPS, fp32) | 145 images/s (100 000 en environ 12 min) |
-| SigLIP, version Rust 0.3, CPU 18 cœurs (ONNX Runtime 1.31, fp32) | 39 à 42 images/s |
-| SigLIP, version Rust 0.3, **GPU par WebGPU (Metal), fp16** | **105 images/s** (100 000 en environ 16 min) ; 58 en fp32. Détail et pistes : [gpu-mac.md](gpu-mac.md) |
-| SigLIP zéro-shot, 61 images (démo + photos d'exemple macOS) | 21 justes sur 61 : captures, photo d'écran, ticket et mème justes ; photos ordinaires souvent prises pour des photos d'écran. **Aucune n'atteint le seuil pour décider seule**, donc pas de risque, mais pas de gain non plus sans apprentissage |
-| Qwen 3.6 27B (Ollama), par image | 0,8 à 1 s (environ 28 h pour 100 000 : trop lent comme premier filtre, utile en niveau 2) |
-| Cascade complète sur la démo, avec Qwen | 7 des 22 photos examinables tranchées en local, toutes correctement ; le reste est passé par Claude |
+| SigLIP, Python version 0.2 (PyTorch, MPS GPU, fp32) | 145 images/s (100,000 in about 12 min) |
+| SigLIP, Rust version 0.3, 18-core CPU (ONNX Runtime 1.31, fp32) | 39 to 42 images/s |
+| SigLIP, Rust version 0.3, **GPU through WebGPU (Metal), fp16** | **105 images/s** (100,000 in about 16 min); 58 in fp32. Details and ideas: [gpu-mac.md](gpu-mac.md) |
+| SigLIP zero-shot, 61 images (demo + macOS sample photos) | 21 right out of 61: screenshots, photo of a screen, receipt and meme right; ordinary photos often taken for photos of screens. **None reaches the threshold to decide alone**, so no risk, but no gain either without learning |
+| Qwen 3.6 27B (Ollama), per image | 0.8 to 1 s (about 28 h for 100,000: too slow as a first filter, useful as level 2) |
+| Full cascade on the demo, with Qwen | 7 of the 22 examinable photos settled locally, all correctly; the rest went through Claude |
 
-**Calibration sur la photothèque de test** (28/11/2026, version 0.3, `make samples` puis `make calibrate`) : 335
-fichiers libres de droits (Openverse, raw.pixls.us), dont 312 jugés par Claude (229 photos, 25 captures, 21
-documents, 15 notes éphémères, 15 mèmes, 6 photos d'écran, 1 ratée).
+**Calibration on the test library** (28/11/2026, version 0.3, `make samples` then `make calibrate`): 335 royalty-free
+files (Openverse, raw.pixls.us), of which 312 were judged by Claude (229 photos, 25 screenshots, 21 documents,
+15 short-lived notes, 15 memes, 6 photos of screens, 1 failed).
 
-| | Tranche seul | Accord avec Claude sur ces photos | Exactitude globale |
+| | Decides alone | Agreement with Claude on those photos | Overall accuracy |
 |---|---|---|---|
-| Zéro-shot, seuil « photo » 0,90 | 16,7 % | 96,2 % (2 erreurs, toutes « photo » au lieu de photo d'écran ou de mème : la photo aurait été gardée) | 56 % |
-| Zéro-shot, seuil « photo » **0,95** (nouveau défaut) | 10,9 % | 100 % | |
-| Tête apprise sur ces 312 verdicts (validation croisée) | **31,4 %** | 100 % ; les captures ne sont jamais tranchées seules (seuil inatteignable) | 85 % |
+| Zero-shot, "photo" threshold 0.90 | 16.7 % | 96.2 % (2 errors, both "photo" instead of photo of a screen or meme: the photo would have been kept) | 56 % |
+| Zero-shot, "photo" threshold **0.95** (new default) | 10.9 % | 100 % | |
+| Head trained on these 312 verdicts (cross-validation) | **31.4 %** | 100 %; screenshots are never settled alone (threshold unreachable) | 85 % |
 
-Conclusion : sans apprentissage, le pré-tri économise environ 1 appel Claude sur 10 ; après un premier tri d'une
-photothèque, environ 1 sur 3. Une vraie photothèque, avec beaucoup plus de photos ordinaires, devrait faire mieux.
-Reste à le vérifier sur des photos personnelles.
+Conclusion: without learning, pre-sorting saves about 1 Claude call in 10; after a first cleanup of a library, about
+1 in 3. A real library, with many more ordinary photos, should do better. This remains to be checked on personal
+photos.
 
-## 3. À explorer
+## 3. To explore
 
-Classées par intérêt estimé. Les gains sont des ordres de grandeur ; une page de diagnostic (point 1) les mesurerait
-sur une vraie photothèque.
+Ranked by estimated interest. Gains are orders of magnitude; a diagnostic page (item 1) would measure them on a real
+library.
 
-| # | Piste | Gain | Risque | Effort | Notes |
+| # | Idea | Gain | Risk | Effort | Notes |
 |---|---|---|---|---|---|
-| 1 | **Diagnostic sans modification** : Go et nombre de fichiers récupérables par stratégie, avant d'activer quoi que ce soit | Aide à décider | Nul | Moyen | Premier écran naturel d'une console d'admin |
-| 2 | **Doublons recompressés partout** : empreintes perceptuelles indexées sur toute la photothèque, sans fenêtre de temps, confirmées par une 2ᵉ mesure ; dossiers WhatsApp « Sent » en priorité | Élevé | Faible | Faible à moyen : les embeddings SigLIP sont déjà calculés et mis en cache | Plus gros trou actuel : les copies WhatsApp ou exportées n'ont plus ni la même empreinte ni l'EXIF |
-| 3 | **Rafales jugées par Claude** : les photos d'un même moment envoyées ensemble, Claude garde la ou les meilleures (yeux, bougé, cadrage) | Élevé | Moyen | Moyen | Toujours « à vérifier » |
-| 4 | **Ré-encodage vidéo HEVC / AV1** | Le plus gros gain en octets (souvent 40 à 50 % sur les vidéos) | Moyen : qualité, date de création à préserver | Moyen | En option, original gardé jusqu'à validation |
-| 5 | ~~Tri local sur GPU avant Claude~~ | | | | **En place** (section 2 bis), calibration sur vraie photothèque à faire |
-| 6 | **HEIC plus rapide** : vignette intégrée au fichier pour les aperçus | Jusqu'à ×5 sur les photothèques iPhone | Nul | Faible à moyen | Le décodage matériel (ImageIO) est en place sur macOS depuis la 0.3 |
-| 15 | **SigLIP plus rapide sur le GPU Apple** : WebGPU fp16 (en place) fait 105 images/s ; MLX, MPSGraph ou Core ML pourraient approcher les 439 de PyTorch en fp16 | ×3 à ×4 sur Mac | Nul | 1 à 4 jours | Faible intérêt tant que Claude domine ; analyse dans [gpu-mac.md](gpu-mac.md) |
-| 7 | **Politique RAW** : ne garder que le JPEG des paires non retouchées ou non favorites (notes XMP) | Très élevé (25 à 60 Mo par RAW) | Moyen (préférence du photographe) | Moyen | |
-| 8 | **Documents éphémères anciens** : proposer la suppression des `ephemeral` de plus de N mois | Moyen | Faible | Faible | Prolonge le quick win |
-| 9 | **Motion Photos Android** (vidéo intégrée au JPEG Samsung / Pixel) | Moyen | Faible | Moyen | Pendant Android des Live Photos |
-| 10 | **Bracketing HDR et sources de panorama** (EXIF : correction d'exposition, même seconde) | Faible | Faible | Moyen | Pour les photographes |
-| 11 | **Archivage à froid** vers un autre disque plutôt que suppression | Allège la photothèque principale | Nul | Faible | Pour les indécis |
-| 12 | **JPEG → JPEG XL sans perte** (environ 20 %, réversible au bit près) | Moyen | Compatibilité (Synology Photos ne lit pas le JXL) | Faible | À revoir quand le format sera mieux pris en charge |
-| 13 | **« Photos faibles »** (note esthétique basse) | Moyen | Élevé, très subjectif | Faible | À réserver à un filtre de revue, jamais en automatique |
-| 14 | **Mode copie de travail** : archiver, extraire ou cloner (APFS `cp -c`, reflink), trier la copie, puis remplacer ou publier | | Nul | Moyen | Flux souhaité ; il faut trancher ce que devient la copie triée |
+| 1 | **Diagnosis without changes**: GB and number of files recoverable per strategy, before enabling anything | Helps decide | None | Medium | The natural first screen of an admin console |
+| 2 | **Recompressed duplicates everywhere**: perceptual fingerprints indexed across the whole library, without a time window, confirmed by a 2nd measure; WhatsApp "Sent" folders first | High | Low | Low to medium: SigLIP embeddings are already computed and cached | The biggest current gap: WhatsApp or exported copies no longer have the same fingerprint or the EXIF |
+| 3 | **Bursts judged by Claude**: photos of the same moment sent together, Claude keeps the best one(s) (eyes, shake, framing) | High | Medium | Medium | Always "to check" |
+| 4 | **HEVC / AV1 video re-encoding** | The biggest gain in bytes (often 40 to 50 % on videos) | Medium: quality, creation date to preserve | Medium | Optional, original kept until approval |
+| 5 | ~~Local sorting on the GPU before Claude~~ | | | | **In place** (section 2 bis), calibration on a real library to do |
+| 6 | **Faster HEIC**: thumbnail embedded in the file for previews | Up to ×5 on iPhone libraries | None | Low to medium | Hardware decoding (ImageIO) is in place on macOS since 0.3 |
+| 15 | **Faster SigLIP on the Apple GPU**: WebGPU fp16 (in place) does 105 images/s; MLX, MPSGraph or Core ML could approach PyTorch's 439 in fp16 | ×3 to ×4 on Mac | None | 1 to 4 days | Of little interest while Claude dominates; analysis in [gpu-mac.md](gpu-mac.md) |
+| 7 | **RAW policy**: keep only the JPEG of pairs that are not edited or not favourites (XMP ratings) | Very high (25 to 60 MB per RAW) | Medium (photographer's preference) | Medium | |
+| 8 | **Old short-lived documents**: propose deleting `ephemeral` items older than N months | Medium | Low | Low | Extends the quick win |
+| 9 | **Android Motion Photos** (video embedded in Samsung / Pixel JPEGs) | Medium | Low | Medium | Android's counterpart to Live Photos |
+| 10 | **HDR bracketing and panorama sources** (EXIF: exposure compensation, same second) | Low | Low | Medium | For photographers |
+| 11 | **Cold archiving** to another drive rather than deletion | Lightens the main library | None | Low | For the undecided |
+| 12 | **Lossless JPEG → JPEG XL** (about 20 %, bit-exact reversible) | Medium | Compatibility (Synology Photos does not read JXL) | Low | To revisit when the format is better supported |
+| 13 | **"Weak photos"** (low aesthetic score) | Medium | High, very subjective | Low | To keep for a review filter, never automatic |
+| 14 | **Working-copy mode**: archive, extract or clone (APFS `cp -c`, reflink), sort the copy, then replace or publish | | None | Medium | A wanted flow; what becomes of the sorted copy needs deciding |

@@ -1,176 +1,172 @@
 # PhotoSift
 
-Rangez des années de photos en quelques minutes. PhotoSift **sauvegarde** une photothèque, **la trie par date** et met
-de côté les captures d'écran, les photos d'écran, les photos floues ou ratées et les doublons. Un **modèle d'images
-local** (sur le GPU) tranche les cas évidents, et **Claude** (avec votre abonnement Claude ou votre clé API, au choix) regarde
-le reste. Vous validez tout, mois par mois, avant que quoi que ce soit ne bouge, et vous pouvez tout annuler.
+Tidy up years of photos in a few minutes. PhotoSift **backs up** a photo library, **sorts it by date** and sets aside
+screenshots, photos of screens, blurry or failed photos and duplicates. A **local image model** (on the GPU) settles
+the obvious cases, and **Claude** (with your Claude subscription or your API key, your choice) looks at the rest. You
+approve everything, month by month, before anything moves, and you can undo it all.
 
-L'objectif : une **console d'entretien pour une grosse photothèque** (un NAS avec des années de photos de famille,
-par exemple), qui classe automatiquement et se souvient d'un tri à l'autre.
+The goal: a **maintenance console for a large photo library** (a NAS with years of family photos, for example), that
+sorts automatically and remembers from one cleanup to the next.
 
-![Revue mois par mois](docs/screenshots/review-dark.jpg)
+![Month-by-month review](docs/screenshots/review-dark.jpg)
 
-- **Une application de bureau native** pour macOS, Windows et Linux, entièrement en Rust (egui) :
-  pas de navigateur ni de technologie web. Claire ou sombre, en français ou en anglais, utilisable au clavier.
-- **Le GPU sur les trois systèmes**, par un seul chemin (WebGPU) : Metal sur Mac, Direct3D 12 sous Windows,
-  Vulkan sous Linux ; le processeur si aucun GPU ne répond. CUDA et DirectML restent disponibles en option.
-- **Des modèles locaux en renfort** : un VLM d'Ollama (Qwen, Gemma…) peut trancher avant Claude.
+- **A native desktop application** for macOS, Windows and Linux, entirely in Rust (egui): no browser or
+  web technology. Light or dark, in French or English, usable from the keyboard.
+- **The GPU on all three systems**, through a single path (WebGPU): Metal on Mac, Direct3D 12 on Windows, Vulkan on
+  Linux; the CPU if no GPU answers. CUDA and DirectML remain available as options.
+- **Local models as reinforcement**: an Ollama VLM (Qwen, Gemma…) can decide before Claude.
 
-## Installer
+## Install
 
-Téléchargez l'installateur de votre système dans les [releases](../../releases) (ou dans les artefacts de la CI
-pour une version de développement) :
+Download your system's installer from the [releases](../../releases) (or from the CI artefacts for a development
+version):
 
-| Système | Fichier |
+| System | File |
 |---|---|
 | macOS (Apple Silicon) | `PhotoSift_x.y.z_aarch64.dmg` |
 | Windows | `PhotoSift_x.y.z_x64-setup.exe` |
-| Linux (glibc 2.38 ou plus : Ubuntu 24.04, Debian 13, Fedora 39…) | `photosift_x.y.z_amd64.deb` ou `.AppImage` |
+| Linux (glibc 2.38 or later: Ubuntu 24.04, Debian 13, Fedora 39…) | `photosift_x.y.z_amd64.deb` or `.AppImage` |
 
-Les installateurs ne sont pas encore signés. La première fois, macOS demande de passer par Réglages Système ›
-Confidentialité et sécurité › « Ouvrir quand même », et Windows SmartScreen par « Informations complémentaires ›
-Exécuter quand même ».
+The installers are not signed yet. The first time, macOS asks you to go through System Settings › Privacy & Security ›
+"Open Anyway", and Windows SmartScreen through "More info › Run anyway".
 
-Ensuite :
+Then:
 
-1. **Claude** : dans les **Réglages** (roue dentée en haut à droite), choisissez comment PhotoSift y accède :
-   - **Abonnement Claude** : installez [Claude Code](https://code.claude.com), lancez `claude` dans un terminal et
-     connectez-vous avec votre compte Claude (une seule fois). Le tri est compris dans l'usage de votre forfait.
-   - **Clé API Anthropic** : collez une clé créée dans la [Console](https://console.anthropic.com/settings/keys).
-     Facturée à l'usage, hors abonnement, sans Claude Code. Modèle par défaut : `claude-opus-5-5`.
+1. **Claude**: in **Settings** (gear at the top right), choose how PhotoSift reaches it:
+   - **Claude subscription**: install [Claude Code](https://code.claude.com), run `claude` in a terminal and sign in
+     with your Claude account (only once). Sorting is included in your plan's usage.
+   - **Anthropic API key**: paste a key created in the [Console](https://console.anthropic.com/settings/keys). Billed
+     per use, outside the subscription, without Claude Code. Default model: `claude-opus-5-5`.
 
-   Tant que rien n'est choisi, PhotoSift trie avec l'analyse locale seule.
-2. **Modèle local** (facultatif, recommandé) : à la première analyse, PhotoSift propose de télécharger SigLIP
-   (186 Mo, une fois).
-3. **ffmpeg** (facultatif) pour les vidéos ; sous Linux, `libheif-examples` pour les photos HEIC d'iPhone.
+   As long as nothing is chosen, PhotoSift sorts with local analysis alone.
+2. **Local model** (optional, recommended): on the first analysis, PhotoSift offers to download SigLIP (186 MB, once).
+3. **ffmpeg** (optional) for videos; on Linux, `libheif-examples` for iPhone HEIC photos.
 
-## Captures
+## Screenshots
 
 | | |
 |---|---|
-| ![Accueil](docs/screenshots/home-dark.jpg) | ![Analyse en cours](docs/screenshots/progress-dark.jpg) |
-| ![Visionneuse : avis de Claude et analyse locale](docs/screenshots/viewer-dark.jpg) | ![Revue, thème clair](docs/screenshots/review-light.jpg) |
-| ![Assistant : pré-tri local et Claude](docs/screenshots/wizard-light.jpg) | ![Accueil, thème clair](docs/screenshots/home-light.jpg) |
-| ![Réglages : accès à Claude, mises à jour](docs/screenshots/settings-light.jpg) | |
+| ![Home](docs/screenshots/home-dark.jpg) | ![Analysis in progress](docs/screenshots/progress-dark.jpg) |
+| ![Viewer: Claude's opinion and local analysis](docs/screenshots/viewer-dark.jpg) | ![Review, light theme](docs/screenshots/review-light.jpg) |
+| ![Wizard: local pre-sorting and Claude](docs/screenshots/wizard-light.jpg) | ![Home, light theme](docs/screenshots/home-light.jpg) |
+| ![Settings: access to Claude, updates](docs/screenshots/settings-light.jpg) | |
 
-Elles sont faites sur la photothèque de test (`make samples` : images sous licence libre d'Openverse, RAW de
-raw.pixls.us), après un vrai tri
-avec Claude, par `make screenshots`.
+They are taken on the test library (`make samples`: freely licensed images from Openverse, RAW files from
+raw.pixls.us), after a real cleanup with Claude, by `make screenshots`.
 
-## Comment ça marche
+## How it works
 
-1. **Photothèque** : un dossier, un disque externe ou un partage réseau.
-   - Un partage déjà **monté** (SMB, NFS, AFP) apparaît dans « Réseau et disques ». Sous Windows, un chemin UNC
-     (`\\nas\photos`) fonctionne directement.
-   - **Se connecter** à un partage SMB : PhotoSift demande au système de le monter (Finder sur Mac, gio sous Linux) ;
-     le mot de passe reste dans le trousseau du système.
-2. **Sauvegarde** : un `.zip` (rapide, s'ouvre partout) ou un `.7z` de tout le dossier, relu et vérifié, avec contrôle
-   de l'espace libre. Rien n'est modifié tant qu'elle n'existe pas. Pour un NAS de plusieurs To, le **.zip ciblé**
-   n'archive que les fichiers qui vont bouger, juste avant l'application.
-3. **Analyse** :
-   - **Dates** : EXIF ou métadonnées vidéo, sinon le nom du fichier (`IMG_20230514_…`, `PXL_…`, WhatsApp…), sinon
-     la date du fichier.
-   - **Signaux locaux** : nom et taille d'écran pour les captures, netteté (Laplacien sur les zones les plus nettes,
-     pour ne pas pénaliser un arrière-plan flou volontaire), images uniformes, fichiers vides et icônes.
-   - **Doublons** : copies exactes (SHA-1) et rafales quasi identiques (dHash à quelques minutes d'écart). On garde la
-     meilleure, et l'original plutôt qu'une copie de « Backup ».
-4. **Pré-tri local** : SigLIP tourne sur le GPU et ne tranche seul que les photos ordinaires et les captures
-   évidentes, au-dessus d'un seuil de confiance. Il apprend ensuite des verdicts de Claude sur votre photothèque. Un
-   VLM d'Ollama peut confirmer les cas douteux : sa réponse ne compte que si elle concorde.
-5. **Claude** regarde le reste par lots et explique chaque choix en une phrase. Trois modes : chaque photo, seulement
-   les douteuses, ou local uniquement.
-6. **Revue** : par année, mois ou jour, avec trois onglets (« À supprimer », « À vérifier », « À garder »). Les raisons
-   s'affichent ; pour un doublon, la copie conservée apparaît à côté.
-   Raccourcis : `←` `→` pour naviguer, `K` pour garder, `D` pour supprimer, `Espace` pour ouvrir.
-7. **Application** : les fichiers écartés vont dans `_PhotoSift_Trash/`, dans la photothèque, avec leur arborescence.
-   **Annuler le tri** les remet en place. La suppression définitive existe, mais demande une confirmation explicite.
-   En option, les photos gardées sont rangées en `Année/Année-Mois/`.
+1. **Photo library**: a folder, an external drive or a network share.
+   - An already **mounted** share (SMB, NFS, AFP) appears under "Network & drives". On Windows, a UNC path
+     (`\\nas\photos`) works directly.
+   - **Connect** to an SMB share: PhotoSift asks the system to mount it (Finder on Mac, gio on Linux); the password
+     stays in the system keychain.
+2. **Backup**: a `.zip` (fast, opens everywhere) or a `.7z` of the whole folder, read back and verified, with a free
+   space check. Nothing is changed until it exists. For a NAS of several TB, the **targeted .zip** only archives the
+   files that are about to move, just before applying.
+3. **Analysis**:
+   - **Dates**: EXIF or video metadata, otherwise the file name (`IMG_20230514_…`, `PXL_…`, WhatsApp…), otherwise the
+     file date.
+   - **Local signals**: name and screen size for screenshots, sharpness (Laplacian on the sharpest areas, so as not to
+     penalise a deliberately blurred background), uniform images, empty files and icons.
+   - **Duplicates**: exact copies (SHA-1) and near-identical bursts (dHash a few minutes apart). The best one is kept,
+     and the original rather than a copy from "Backup".
+4. **Local pre-sorting**: SigLIP runs on the GPU and only settles ordinary photos and obvious screenshots on its own,
+   above a confidence threshold. It then learns from Claude's verdicts on your library. An Ollama VLM can confirm
+   doubtful cases: its answer only counts if it agrees.
+5. **Claude** looks at the rest in batches and explains each choice in one sentence. Three modes: every photo, only
+   the doubtful ones, or local only.
+6. **Review**: by year, month or day, with three tabs ("Delete", "To check", "Keep"). Reasons are shown; for a
+   duplicate, the copy that is kept appears next to it.
+   Shortcuts: `←` `→` to navigate, `K` to keep, `D` to delete, `Space` to open.
+7. **Apply**: discarded files go into `_PhotoSift_Trash/`, inside the library, with their folder structure. **Undo**
+   puts them back. Permanent deletion exists, but asks for explicit confirmation. Optionally, kept photos are filed
+   into `Year/Year-Month/`.
 
-| Type | Par défaut |
+| Type | By default |
 |---|---|
-| Photo, vidéo, vidéo d'une Live Photo | garder |
-| Capture d'écran, photo d'écran, floue, ratée, doublon, fichier inutile (vide, icône) | supprimer |
-| Document à archiver, note éphémère (ticket, parking…), mème ou image reçue, vidéo très courte | à vérifier |
+| Photo, video, Live Photo video | keep |
+| Screenshot, photo of a screen, blurry, failed, duplicate, useless file (empty, icon) | delete |
+| Document to archive, short-lived note (receipt, parking…), meme or received image, very short video | to check |
 
-La politique se règle par type dans « Réglages avancés ». Un « supprimer » peu sûr (confiance < 0,6) passe en
-« à vérifier ». Le détail des stratégies et des mesures est dans [docs/strategies.md](docs/strategies.md),
-l'architecture dans [docs/architecture.md](docs/architecture.md), le passage de Python à Rust dans
-[docs/refactoring-rust.md](docs/refactoring-rust.md), et l'analyse du GPU sur Mac dans [docs/gpu-mac.md](docs/gpu-mac.md).
+The policy is set per type in "Advanced settings". An uncertain "delete" (confidence < 0.6) becomes "to check". The
+details of the strategies and measurements are in [docs/strategies.md](docs/strategies.md), the architecture in
+[docs/architecture.md](docs/architecture.md), the move from Python to Rust in
+[docs/refactoring-rust.md](docs/refactoring-rust.md), and the analysis of the GPU on Mac in [docs/gpu-mac.md](docs/gpu-mac.md).
 
-## Photos RAW
+## RAW photos
 
-| Marque | Formats |
+| Brand | Formats |
 |---|---|
-| Canon | CR2, CR3 (EOS R, M50 et suivants), CRW |
-| Nikon | NEF (reflex et Z), NRW (Coolpix) |
+| Canon | CR2, CR3 (EOS R, M50 and later), CRW |
+| Nikon | NEF (DSLR and Z), NRW (Coolpix) |
 | Sony | ARW (α, NEX, RX), SR2, SRF |
-| Autres | DNG, ORF, RW2, RAF, PEF |
+| Others | DNG, ORF, RW2, RAF, PEF |
 
-- **Aperçu** : le plus grand JPEG que l'appareil intègre au RAW (pleine taille ou presque sur les boîtiers récents).
-  Rien n'est développé. Sur Mac, ImageIO prend le relais pour les fichiers sans aperçu utilisable.
-- **Métadonnées** : boîtier, date et orientation viennent d'un lecteur maison (structure TIFF, boîtes ISO-BMFF du CR3).
-- **Paires RAW + JPEG** (`IMG_0001.CR3` à côté de `IMG_0001.JPG`) : une seule photo. Jamais traitées comme doublons,
-  envoyées une seule fois à Claude, gardées ou écartées ensemble.
+- **Preview**: the largest JPEG the camera embeds in the RAW (full size or nearly so on recent bodies). Nothing is
+  developed. On Mac, ImageIO takes over for files without a usable preview.
+- **Metadata**: body, date and orientation come from an in-house reader (TIFF structure, ISO-BMFF boxes of the CR3).
+- **RAW + JPEG pairs** (`IMG_0001.CR3` next to `IMG_0001.JPG`): a single photo. Never treated as duplicates, sent only
+  once to Claude, kept or discarded together.
 
-## Lightroom et autres logiciels photo
+## Lightroom and other photo software
 
-Ce que vous avez déjà décidé dans votre logiciel photo passe avant tout le reste. PhotoSift lit le XMP de chaque
-photo : le fichier `.xmp` à côté d'un RAW (Lightroom avec « Enregistrer automatiquement les modifications dans XMP »,
-Camera Raw, Bridge, Capture One, darktable), ou le XMP intégré à un JPEG, un DNG ou un HEIC.
+What you have already decided in your photo software comes before everything else. PhotoSift reads each photo's XMP:
+the `.xmp` file next to a RAW (Lightroom with "Automatically write changes into XMP", Camera Raw, Bridge, Capture One,
+darktable), or the XMP embedded in a JPEG, a DNG or a HEIC.
 
-- **Notée** (une étoile ou plus) ou **retouchée** (exposition, tons, couleur, recadrage, retouches locales) : gardée.
-- **Rejetée** (note −1, écrite par Bridge et Lightroom cloud) : proposée à la suppression.
-- Ces photos ne sont pas envoyées à Claude ; la revue indique pourquoi (« notée 4 ★ dans Lightroom »), et la
-  visionneuse montre la note, les retouches et le libellé de couleur.
-- Dans une paire RAW + JPEG, le XMP du RAW décide pour les deux.
-- Le `.xmp` suit sa photo : corbeille, rangement par date, suppression, annulation et sauvegarde ciblée.
+- **Rated** (one star or more) or **edited** (exposure, tones, colour, crop, local adjustments): kept.
+- **Rejected** (rating −1, written by Bridge and Lightroom cloud): proposed for deletion.
+- These photos are not sent to Claude; the review says why ("rated 4 ★ in Lightroom"), and the viewer shows the
+  rating, the edits and the colour label.
+- In a RAW + JPEG pair, the RAW's XMP decides for both.
+- The `.xmp` follows its photo: trash, filing by date, deletion, undo and targeted backup.
 
-Limites :
-- Les drapeaux « choisie / rejetée » de Lightroom Classic restent dans son catalogue et ne sont pas écrits dans le
-  XMP : seuls les notes, libellés et réglages le sont.
-- L'aperçu reste le rendu de l'appareil : les réglages de développement ne sont pas appliqués.
+Limits:
+- Lightroom Classic's "picked / rejected" flags stay in its catalogue and are not written to the XMP: only ratings,
+  labels and settings are.
+- The preview remains the camera's rendering: development settings are not applied.
 
-## Entretien d'une grosse photothèque
+## Maintaining a large photo library
 
-- **Mémoire par photothèque** : analyses, verdicts de Claude et embeddings sont conservés. Un nouveau tri ne relit et
-  n'envoie à Claude que les nouvelles photos, même après un rangement Année/Mois. Les photos que vous avez gardées
-  contre la suggestion le restent.
-- **NAS** : les dossiers système Synology et QNAP (`@eaDir`, `#recycle`, `#snapshot`, `@Recycle`, `.@__thumb`) sont
-  ignorés ; les vignettes `@eaDir/…/SYNOPHOTO_THUMB_XL.jpg` servent d'aperçu en secours.
-- **Volume** : 960 JPEG de 12 Mpx analysés en 5 s sur un Mac M5 Pro. Avec Claude, compter environ 7 s par lot de
-  8 photos, 3 lots en parallèle ; le pré-tri local et le mode « seulement les douteuses » réduisent ce volume.
+- **Memory per library**: analyses, Claude's verdicts and embeddings are kept. A new cleanup only reads and sends to
+  Claude the new photos, even after filing into Year/Month. Photos you kept against the suggestion stay kept.
+- **NAS**: Synology and QNAP system folders (`@eaDir`, `#recycle`, `#snapshot`, `@Recycle`, `.@__thumb`) are ignored;
+  the `@eaDir/…/SYNOPHOTO_THUMB_XL.jpg` thumbnails serve as a fallback preview.
+- **Volume**: 960 12-Mpx JPEGs analysed in 5 s on a Mac M5 Pro. With Claude, count about 7 s per batch of 8 photos,
+  3 batches in parallel; local pre-sorting and the "only doubtful ones" mode reduce that volume.
 
-## Sécurité et vie privée
+## Security and privacy
 
-- Tout tourne sur votre machine, dans un seul processus : l'interface appelle directement le moteur, aucun port
-  réseau n'est ouvert.
-- Claude reçoit uniquement des vignettes de 640 px et le nom des fichiers, jamais les originaux. Avec l'abonnement,
-  le CLI est lancé sans vos réglages, sans `CLAUDE.md`, sans outils ni serveurs MCP, et sans `ANTHROPIC_API_KEY` :
-  c'est toujours l'abonnement qui paie. Avec une clé API, PhotoSift appelle directement `api.anthropic.com`.
-- La clé API est enregistrée dans le fichier `api-key` du dossier de données, lisible par vous seul (droits 600 sous
-  macOS et Linux), jamais dans une photothèque ni un journal ; les réglages n'en montrent que la fin (`sk-ant-…a1b2`).
-- Mises à jour : au lancement (désactivable dans les Réglages, ou avec `PHOTOSIFT_NO_UPDATE_CHECK=1`), une requête
-  anonyme demande à GitHub la dernière version. Rien n'est installé sans clic : l'installateur est téléchargé depuis la
-  release GitHub, refusé si son SHA-256 ne correspond pas, puis remplace l'app au même endroit (`.app` sur macOS,
-  AppImage sous Linux, installateur sous Windows). Une installation `.deb` se met à jour à la main.
-- Les données de travail (catalogues, vignettes, mémoire, modèle) sont hors de la photothèque :
-  - macOS : `~/Library/Application Support/PhotoSift`
-  - Linux : `~/.local/share/photosift`
-  - Windows : `%LOCALAPPDATA%\PhotoSift`
-  - ou bien `PHOTOSIFT_HOME` si la variable est définie.
+- Everything runs on your machine, in a single process: the interface calls the engine directly, no network port is
+  opened.
+- Claude only receives 640 px thumbnails and the file names, never the originals. With the subscription, the CLI is
+  started without your settings, without `CLAUDE.md`, without tools or MCP servers, and without `ANTHROPIC_API_KEY`:
+  it is always the subscription that pays. With an API key, PhotoSift calls `api.anthropic.com` directly.
+- The API key is stored in the `api-key` file of the data folder, readable by you alone (permissions 600 on macOS and
+  Linux), never in a library or a log; the settings only show its end (`sk-ant-…a1b2`).
+- Updates: at launch (can be turned off in Settings, or with `PHOTOSIFT_NO_UPDATE_CHECK=1`), an anonymous request asks
+  GitHub for the latest version. Nothing is installed without a click: the installer is downloaded from the GitHub
+  release, refused if its SHA-256 does not match, then replaces the app in place (`.app` on macOS, AppImage on Linux,
+  installer on Windows). A `.deb` installation is updated by hand.
+- Working data (catalogues, thumbnails, memory, model) lives outside the library:
+  - macOS: `~/Library/Application Support/PhotoSift`
+  - Linux: `~/.local/share/photosift`
+  - Windows: `%LOCALAPPDATA%\PhotoSift`
+  - or `PHOTOSIFT_HOME` if the variable is set.
 
-## Feuille de route
+## Roadmap
 
-- Tableau de bord par photothèque : évolution, volume par année, doublons, espace récupérable.
-- Tris planifiés : scan hebdomadaire des nouveautés, avec notification quand une revue attend.
-- Intégration Synology Photos (API DSM) : albums, personnes, sans passer par le système de fichiers.
-- Étiquettes et recherche (« plage », « anniversaire ») à partir des légendes que Claude produit déjà.
-- Installateurs signés (Developer ID, Authenticode).
+- Dashboard per library: evolution, volume per year, duplicates, recoverable space.
+- Scheduled cleanups: weekly scan of new photos, with a notification when a review is waiting.
+- Synology Photos integration (DSM API): albums, people, without going through the file system.
+- Tags and search ("beach", "birthday") from the captions Claude already produces.
+- Signed installers (Developer ID, Authenticode).
 
-## Développement
+## Development
 
-Il faut Rust (stable), et cargo-packager pour les installateurs (`cargo install cargo-packager --locked`). Sous
-Linux : `libgtk-3-dev libxkbcommon-dev libwayland-dev` (sélecteur de dossiers, fenêtre).
+You need Rust (stable), and cargo-packager for the installers (`cargo install cargo-packager --locked`). On Linux:
+`libgtk-3-dev libxkbcommon-dev libwayland-dev` (folder picker, window).
 
 ```bash
 make check
@@ -180,43 +176,44 @@ make check
 make run
 ```
 
-| Commande | Rôle |
+| Command | Role |
 |---|---|
-| `make check` | Formatage, clippy sans avertissement, tests du moteur et de l'interface (egui_kittest), sans Claude, réseau ni GPU |
-| `make run` | L'application de bureau |
-| `make bundle`, `make install` | Les installateurs de ce système dans `dist/packages/` ; sur Mac, `install` copie l'app dans `/Applications` |
-| `make ci` | La CI GitHub sur la branche courante : vérifications et installateurs de Linux et Windows |
-| `make status` | Connexion à Claude, modèle local, GPU, ffmpeg |
-| `make model`, `make test-gpu` | Télécharger SigLIP ; le vérifier sur le GPU face au modèle de référence |
-| `make samples` | Une photothèque de test sous licence libre dans `samples/` (Openverse, raw.pixls.us) |
-| `make calibrate DIR=…` | Mesurer le pré-tri face à Claude sur un échantillon (ne modifie rien) |
-| `make screenshots` | Les captures du README, faites par l'app elle-même (`--screenshot`) après un vrai tri |
-| `FEATURES=cuda make run` | SigLIP sur CUDA au lieu de WebGPU (Linux, CUDA et cuDNN installés) ; `directml` sous Windows |
+| `make check` | Formatting, clippy without warnings, engine and interface tests (egui_kittest), without Claude, network or GPU |
+| `make run` | The desktop application |
+| `make bundle`, `make install` | This system's installers in `dist/packages/`; on Mac, `install` copies the app to `/Applications` |
+| `make release-macos` | On the Mac: the `.dmg` of a tag, uploaded and published with `UPLOAD=1` |
+| `make ci` | The GitHub CI on the current branch: checks and installers for Linux and Windows |
+| `make status` | Connection to Claude, local model, GPU, ffmpeg |
+| `make model`, `make test-gpu` | Download SigLIP; check it on the GPU against the reference model |
+| `make samples` | A freely licensed test library in `samples/` (Openverse, raw.pixls.us) |
+| `make calibrate DIR=…` | Measure pre-sorting against Claude on a sample (changes nothing) |
+| `make screenshots` | The README screenshots, taken by the app itself (`--screenshot`) after a real cleanup |
+| `FEATURES=cuda make run` | SigLIP on CUDA instead of WebGPU (Linux, CUDA and cuDNN installed); `directml` on Windows |
 
 ```
 crates/photosift-core/src/
-  jobs.rs        tris en arrière-plan, étapes, reprise après arrêt
-  pipeline/      un fichier par étape : inventory, explore, analyse, duplicates, presort, claude, organise, apply
-  review.rs      ce que la revue lit et change : éléments, périodes, décisions
-  catalog.rs     catalogue SQLite par tri ; library.rs : mémoire par photothèque
-  vision/        Claude par lots, sortie JSON imposée : cli.rs (abonnement), api.rs (clé API), access.rs (le choix, la clé)
-  update/        nouvelle version sur GitHub ; install.rs : téléchargement vérifié (SHA-256) et remplacement
-  prefilter/     SigLIP : modèle et téléchargement, embeddings (ONNX Runtime, WebGPU), tête apprise ; Ollama
-  media/         dates, métadonnées, images (HEIC, réduction, JPEG), vidéo (ffmpeg)
-  raw.rs         RAW : métadonnées et aperçu intégré ; imageio.rs : ImageIO sur Mac (HEIC, AVIF, RAW)
-  sources.rs     accès aux fichiers d'une photothèque ; places.rs : ce que propose le sélecteur de dossier
-  xmp.rs         notes, rejets, libellés et retouches lus dans le XMP (Lightroom, Capture One, darktable)
-  heuristics.rs  captures, netteté, images uniformes, dHash ; backup.rs : zip / 7z vérifiés
-app/src/         l'application egui : home, wizard/ (une étape par fichier), job, review/ (périodes, grille,
-                 visionneuse, application), settings (Claude, mises à jour, à propos), thèmes
+  jobs.rs        background cleanups, steps, resumption after a stop
+  pipeline/      one file per step: inventory, explore, analyse, duplicates, presort, claude, organise, apply
+  review.rs      what the review reads and changes: items, periods, decisions
+  catalog.rs     SQLite catalogue per cleanup; library.rs: memory per library
+  vision/        Claude in batches, enforced JSON output: cli.rs (subscription), api.rs (API key), access.rs (the choice, the key)
+  update/        new version on GitHub; install.rs: verified download (SHA-256) and replacement
+  prefilter/     SigLIP: model and download, embeddings (ONNX Runtime, WebGPU), learned head; Ollama
+  media/         dates, metadata, images (HEIC, downscaling, JPEG), video (ffmpeg)
+  raw.rs         RAW: metadata and embedded preview; imageio.rs: ImageIO on Mac (HEIC, AVIF, RAW)
+  sources.rs     access to a library's files; places.rs: what the folder picker offers
+  xmp.rs         ratings, rejections, labels and edits read from the XMP (Lightroom, Capture One, darktable)
+  heuristics.rs  screenshots, sharpness, uniform images, dHash; backup.rs: verified zip / 7z
+app/src/         the egui application: home, wizard/ (one step per file), job, review/ (periods, grid,
+                 viewer, apply), settings (Claude, updates, about), themes
 crates/photosift-cli   photosift status|model|scan|calibrate
 ```
 
-Mode terminal :
+Terminal mode:
 
 ```bash
 photosift scan ~/Pictures/Export --vision uncertain
 ```
 
-Il affiche la proposition sans rien modifier. La version Python (LangGraph, Agent SDK) est conservée sous le tag
+It shows the proposal without changing anything. The Python version (LangGraph, Agent SDK) is kept under the tag
 `v0.2.0`.

@@ -1,29 +1,29 @@
-# Architecture de PhotoSift
+# PhotoSift architecture
 
-PhotoSift est une application de bureau locale écrite en Rust (macOS, Windows, Linux). Un cœur Rust sauvegarde,
-analyse, fait juger les photos par un modèle d'images local sur le GPU puis par Claude, et s'arrête pour la revue avant
-tout changement. L'interface est native, en Rust elle aussi (egui), dans le même processus que le moteur.
+PhotoSift is a local desktop application written in Rust (macOS, Windows, Linux). A Rust core backs up, analyses, has
+the photos judged by a local image model on the GPU and then by Claude, and stops for review before any change. The
+interface is native, in Rust too (egui), in the same process as the engine.
 
-La version 0.2 (Python, LangGraph, Agent SDK) reste disponible sous le tag `v0.2.0`.
+Version 0.2 (Python, LangGraph, Agent SDK) remains available under the tag `v0.2.0`.
 
-## Vue d'ensemble
+## Overview
 
 ```mermaid
 flowchart LR
-  subgraph "Application (un seul processus Rust)"
-    UI[app/ : egui<br/>accueil, assistant, progression, revue]
-    JOBS[jobs.rs<br/>threads, étapes, reprise]
-    PIPE[pipeline/<br/>une étape par fichier]
-    REV[review.rs<br/>éléments, périodes, décisions]
-    CAT[(catalog.sqlite<br/>par tri)]
-    LIB[(library.sqlite<br/>par photothèque)]
+  subgraph "Application (a single Rust process)"
+    UI[app/: egui<br/>home, wizard, progress, review]
+    JOBS[jobs.rs<br/>threads, steps, resumption]
+    PIPE[pipeline/<br/>one step per file]
+    REV[review.rs<br/>items, periods, decisions]
+    CAT[(catalog.sqlite<br/>per cleanup)]
+    LIB[(library.sqlite<br/>per library)]
   end
-  SRC[(Photothèque<br/>locale ou montée)]
+  SRC[(Photo library<br/>local or mounted)]
   BK[(Archives<br/>.zip / .7z)]
-  GPU[[SigLIP ONNX<br/>WebGPU : Metal / D3D12 / Vulkan]]
-  OLL[[Ollama<br/>Qwen, VLM local]]
-  CLA[[CLI claude<br/>abonnement Claude]]
-  API[[API Anthropic<br/>clé de l'utilisateur]]
+  GPU[[SigLIP ONNX<br/>WebGPU: Metal / D3D12 / Vulkan]]
+  OLL[[Ollama<br/>Qwen, local VLM]]
+  CLA[[claude CLI<br/>Claude subscription]]
+  API[[Anthropic API<br/>user's key]]
   GH[[GitHub Releases]]
 
   UI --> JOBS --> PIPE
@@ -39,132 +39,131 @@ flowchart LR
   UI -->|update/, HTTPS| GH
 ```
 
-| Crate / dossier | Rôle |
+| Crate / folder | Role |
 |---|---|
-| `crates/photosift-core` | Tout le métier : sources, médias, RAW, heuristiques, catalogue, mémoire, sauvegarde, pré-tri, Claude, étapes, tris, revue |
-| `app/` | L'application egui : thème, polices système et icônes Phosphor, écrans, vignettes, tests `egui_kittest` |
-| `crates/photosift-cli` | `photosift` en ligne de commande : `status`, `model`, `scan`, `calibrate` |
-| `packaging/` | Les installateurs par système (cargo-packager), bibliothèque GPU comprise |
-| `models/siglip_classes.json` | Les embeddings de texte des catégories (zero-shot), calculés une fois par `scripts/siglip_classes.py` |
+| `crates/photosift-core` | All the business logic: sources, media, RAW, heuristics, catalogue, memory, backup, pre-sorting, Claude, steps, cleanups, review |
+| `app/` | The egui application: theme, system fonts and Phosphor icons, screens, thumbnails, `egui_kittest` tests |
+| `crates/photosift-cli` | `photosift` on the command line: `status`, `model`, `scan`, `calibrate` |
+| `packaging/` | The installers per system (cargo-packager), GPU library included |
+| `models/siglip_classes.json` | The text embeddings of the categories (zero-shot), computed once by `scripts/siglip_classes.py` |
 
-## Le workflow
+## The workflow
 
 ```mermaid
 flowchart LR
   B[backup] --> E[explore] --> A[analyse] --> D[duplicates] --> P[prefilter] --> V[vision] --> O[organise] --> R{{review ⏸}}
-  R -->|appliquer| AP[apply]
-  AP -->|annuler| U[undo]
+  R -->|apply| AP[apply]
+  AP -->|undo| U[undo]
 ```
 
-| Étape | Fonction | Ce qu'elle fait | Écrit dans |
+| Step | Function | What it does | Writes to |
 |---|---|---|---|
-| `backup` | `pipeline/inventory.rs`, `backup.rs` | Inventaire. Archive complète (`zip` stocké, `7z` LZMA2 rapide) relue et vérifiée avant de continuer, ou différée (`changes`) jusqu'à l'application | `files`, meta `inventory`, `backup` |
-| `explore` | `pipeline/explore.rs` | Organisation (dossiers par année, pellicule, WhatsApp…), médias, paires RAW + JPEG et Live Photos | `items`, meta `structure` |
-| `analyse` | `pipeline/analyse.rs`, `media/`, `raw.rs`, `heuristics.rs` | Date (EXIF, vidéo, nom, fichier), aperçus 360 et 1 280 px, netteté, captures, images uniformes, fichiers inutiles, dHash. Rayon : un thread par cœur. Les photos déjà connues sont reprises de la mémoire | `items`, `thumbs/` |
-| `duplicates` | `pipeline/duplicates.rs` | Copies exactes (SHA-1) et rafales (dHash à 15 min près) ; garde la meilleure version, l'original plutôt qu'une copie | `items.dup_group` |
-| `prefilter` | `pipeline/presort.rs`, `prefilter/` | SigLIP sur le GPU, puis VLM Ollama facultatif ; ne tranche que « photo ordinaire » et « capture évidente » | `items.ai_*` (source locale), embeddings dans la mémoire |
-| `vision` | `pipeline/claude.rs`, `vision/` | Claude par lots de 8 images, réponse JSON imposée par schéma, 3 lots en parallèle | `items.ai_*` (source `claude`) |
-| `organise` | `pipeline/organise.rs`, `xmp.rs` | Décision du logiciel photo d'abord (note, rejet, retouches), puis catégorie finale, décision selon la politique, période, sort des paires ; sauvegarde dans la mémoire | `items.category`, `auto_decision` |
-| `review` | `jobs.rs` | Le tri s'arrête au statut `review` ; l'utilisateur modifie `user_decision` depuis la revue (`review.rs`) | `items.user_decision` |
-| `apply` / `undo` | `pipeline/apply.rs` | Sauvegarde ciblée si demandée, corbeille `_PhotoSift_Trash/` ou suppression, rangement Année/Mois facultatif, nettoyage des dossiers vides ; annulable | `items.applied` |
+| `backup` | `pipeline/inventory.rs`, `backup.rs` | Inventory. Full archive (stored `zip`, fast LZMA2 `7z`) read back and verified before going on, or deferred (`changes`) until applying | `files`, meta `inventory`, `backup` |
+| `explore` | `pipeline/explore.rs` | Organisation (folders per year, camera roll, WhatsApp…), media, RAW + JPEG pairs and Live Photos | `items`, meta `structure` |
+| `analyse` | `pipeline/analyse.rs`, `media/`, `raw.rs`, `heuristics.rs` | Date (EXIF, video, name, file), 360 and 1,280 px previews, sharpness, screenshots, uniform images, useless files, dHash. Rayon: one thread per core. Photos already known are taken from memory | `items`, `thumbs/` |
+| `duplicates` | `pipeline/duplicates.rs` | Exact copies (SHA-1) and bursts (dHash within 15 min); keeps the best version, the original rather than a copy | `items.dup_group` |
+| `prefilter` | `pipeline/presort.rs`, `prefilter/` | SigLIP on the GPU, then an optional Ollama VLM; only settles "ordinary photo" and "obvious screenshot" | `items.ai_*` (local source), embeddings in memory |
+| `vision` | `pipeline/claude.rs`, `vision/` | Claude in batches of 8 images, JSON answer enforced by a schema, 3 batches in parallel | `items.ai_*` (source `claude`) |
+| `organise` | `pipeline/organise.rs`, `xmp.rs` | Photo software's decision first (rating, rejection, edits), then final category, decision according to the policy, period, fate of pairs; saved to memory | `items.category`, `auto_decision` |
+| `review` | `jobs.rs` | The cleanup stops at status `review`; the user changes `user_decision` from the review (`review.rs`) | `items.user_decision` |
+| `apply` / `undo` | `pipeline/apply.rs` | Targeted backup if requested, `_PhotoSift_Trash/` trash or deletion, optional Year/Month filing, cleanup of empty folders; can be undone | `items.applied` |
 
-**Reprise.** `jobs.rs` exécute les étapes dans l'ordre et note chacune dans `job.json` (`finished_steps`) dès
-qu'elle se termine. Chaque étape est idempotente sur le catalogue (`analysed=0`, verdicts déjà présents…). Un tri
-arrêté, interrompu par la fermeture de l'app ou en erreur reprend donc à l'étape en cours. C'est ce que faisait
-LangGraph dans la version 0.2, ici sans dépendance.
+**Resumption.** `jobs.rs` runs the steps in order and records each one in `job.json` (`finished_steps`) as soon as it
+finishes. Each step is idempotent on the catalogue (`analysed=0`, verdicts already present…). A cleanup that was
+stopped, interrupted by closing the app or failed therefore resumes at the current step. That is what LangGraph did in
+version 0.2, here without a dependency.
 
-## Données
+## Data
 
 ```
-~/Library/Application Support/PhotoSift/     (Linux : ~/.local/share/photosift, Windows : %LOCALAPPDATA%\PhotoSift,
-├── jobs/<id>/                     un tri          ou $PHOTOSIFT_HOME)
-│   ├── job.json                   statut, réglages, étapes terminées, journal
+~/Library/Application Support/PhotoSift/     (Linux: ~/.local/share/photosift, Windows: %LOCALAPPDATA%\PhotoSift,
+├── jobs/<id>/                     a cleanup    or $PHOTOSIFT_HOME)
+│   ├── job.json                   status, settings, finished steps, log
 │   ├── catalog.sqlite             items, files, meta
 │   ├── thumbs/<item>.jpg, <item>_l.jpg
 │   └── error.log
-├── libraries/<hash du chemin>/    une photothèque, conservée d'un tri à l'autre
-│   ├── library.sqlite             analyses, verdicts, choix « garder », embeddings (f16), tête du pré-tri
+├── libraries/<hash of the path>/  a library, kept from one cleanup to the next
+│   ├── library.sqlite             analyses, verdicts, "keep" choices, embeddings (f16), pre-sorting head
 │   └── thumbs/<sha1>.jpg
-├── models/siglip-base-patch16-224/vision_model_fp16.onnx   (téléchargé à la demande, 186 Mo)
-├── prefs.json                     préférences de l'app (thème, langue, mises à jour, derniers réglages)
-├── claude.json                    comment joindre Claude : {"mode": "subscription" | "api"}
-└── api-key                        la clé API seule, droits 600 (absente en mode abonnement)
+├── models/siglip-base-patch16-224/vision_model_fp16.onnx   (downloaded on demand, 186 MB)
+├── prefs.json                     app preferences (theme, language, updates, last settings)
+├── claude.json                    how to reach Claude: {"mode": "subscription" | "api"}
+└── api-key                        the API key alone, permissions 600 (absent in subscription mode)
 ```
 
-- **Catalogue d'un tri** (`catalog.rs`). Une ligne par média : signaux locaux (`heur_*`), verdict (`ai_*`,
-  `verdict_source` = `claude`, `local` ou `local_vlm`), avis du pré-tri (`local_*`), catégorie, décision
-  automatique et décision de l'utilisateur. La décision effective est `COALESCE(user_decision, auto_decision)`.
-  Même schéma que la version Python.
-- **Mémoire d'une photothèque** (`library.rs`). Les analyses sont retrouvées par nom + taille + date de
-  modification (ce qui survit au rangement Année/Mois) ; verdicts, choix « garder » et embeddings par SHA-1 (ce qui
-  survit aux déplacements et renommages).
-- **Paires** : `items.companion_of`. Un RAW suit sa photo dans les deux sens. La vidéo d'une Live Photo suit sa
-  photo, mais une décision prise sur la vidéo ne touche jamais la photo.
+- **A cleanup's catalogue** (`catalog.rs`). One row per media item: local signals (`heur_*`), verdict (`ai_*`,
+  `verdict_source` = `claude`, `local` or `local_vlm`), pre-sorting opinion (`local_*`), category, automatic decision
+  and the user's decision. The effective decision is `COALESCE(user_decision, auto_decision)`. Same schema as the
+  Python version.
+- **A library's memory** (`library.rs`). Analyses are found again by name + size + modification date (which survives
+  Year/Month filing); verdicts, "keep" choices and embeddings by SHA-1 (which survives moves and renames).
+- **Pairs**: `items.companion_of`. A RAW follows its photo both ways. A Live Photo's video follows its photo, but a
+  decision taken on the video never touches the photo.
 
-## Intégrations externes
+## External integrations
 
-| Intégration | Comment | Pourquoi ainsi |
+| Integration | How | Why this way |
 |---|---|---|
-| **Claude** | `vision::Claude` lit à chaque lot le choix fait dans les Réglages (`vision/access.rs`, `claude.json`) et passe la main à l'un des deux. **Abonnement** (`vision/cli.rs`) : `claude -p --input-format stream-json --output-format stream-json --json-schema …`, sans outils, sans réglages ni `CLAUDE.md`, sans MCP, sans session enregistrée, `ANTHROPIC_API_KEY` retirée. **Clé API** (`vision/api.rs`) : `POST /v1/messages` sur `api.anthropic.com` avec `x-api-key`, même consigne, même message (images en base64, 640 px) et même schéma via `output_config.format` ; coût calculé à partir de `usage`. Statut : `claude auth status`, ou `GET /v1/models` qui ne coûte rien. Rien n'est choisi par défaut : Claude est alors indisponible et le tri continue en local | L'abonnement ne facture rien de plus ; la clé API marche sans Claude Code. Pas de SDK Rust officiel, d'où l'appel HTTP direct (`ureq`, déjà utilisé pour Ollama). Les deux formats de réponse sont couverts par des tests, l'API avec un faux serveur local |
-| **Mises à jour** | `update/mod.rs` : `GET /repos/florent-haffner/photosift/releases/latest` (anonyme, 10 s), version comparée champ par champ, annoncée seulement si l'installateur de ce système est publié. `update/install.rs` : le nom du fichier vient de la version analysée et de la convention de cargo-packager (`PhotoSift_<v>_aarch64.dmg`, `photosift-app_<v>_x86_64.AppImage`, `photosift-app_<v>_x64-setup.exe`), le `.sha256` publié par `release.yml` est vérifié, puis : `hdiutil` + `rsync` dans le `.app` en place (macOS), renommage de l'AppImage (Linux), installateur NSIS en mode passif qui relance l'app (Windows). Seules les versions construites par `release.yml` (`PHOTOSIFT_CHANNEL=release`) cherchent une mise à jour | Une seule copie de l'app, à la même place ; rien d'installé sans clic ni sans empreinte vérifiée |
-| **SigLIP** | `ort` (ONNX Runtime 1.31) sur l'encodeur d'images `Xenova/siglip-base-patch16-224` en fp16 (deux fois plus rapide sur GPU que le fp32, même résultat). Un seul chemin GPU pour les trois systèmes : le moteur WebGPU d'ONNX Runtime (Dawn), qui passe par Metal sur macOS, Direct3D 12 sous Windows et Vulkan sous Linux. CUDA et DirectML restent des options de compilation. Dawn (le moteur WebGPU) est une bibliothèque partagée livrée dans chaque installateur (`packaging/<système>.json`) ; sous Linux elle exige glibc 2.38. Un accélérateur qui échoue retombe sur tous les cœurs du CPU. Les embeddings de texte sont précalculés | Pas de PyTorch ni de tokenizer à embarquer ; même résultat que le modèle de référence, GPU compris (test `siglip_matches_the_reference_model`). CoreML refuse cet export, et la version int8 s'écarte trop du modèle (cosinus 0,90) |
-| **VLM local** | API HTTP d'Ollama (`/api/generate`, image en base64, température 0), par exemple `qwen3.6:27b` | Utilise les modèles déjà installés |
-| **JPEG** | `jpeg-decoder` avec réduction DCT (1/2, 1/4, 1/8) jusqu'à 1 280 px, `fast_image_resize` (SIMD), `jpeg-encoder` | Le décodage réduit évite de décompresser 12 Mpx pour en garder 1,6 |
-| **HEIC / AVIF** | macOS : ImageIO (décodeur matériel). Linux : `heif-dec` / `heif-convert` (paquet libheif-examples), ou libheif liée avec la fonctionnalité `heif`. Windows et secours : ffmpeg | libheif ≥ 1.18, exigée par `libheif-rs`, n'est pas encore dans les distributions courantes |
-| **RAW** | Lecteur maison : métadonnées TIFF et boîtes ISO-BMFF du CR3, plus grand JPEG intégré (SOF0 à SOF2) ; ImageIO en secours sur macOS | Aucune bibliothèque C à embarquer ; voir `raw.rs` |
-| **XMP** (Lightroom, Camera Raw, Capture One, darktable) | `xmp.rs` : sidecar `.xmp` d'un RAW (`IMG.xmp`) ou d'un fichier (`IMG.JPG.xmp`), sinon paquet intégré dans les 512 premiers Ko. Note (−1 à 5), libellé, retouches (réglages `crs:` non nuls, recadrage, balance des blancs, corrections locales), logiciel. Lu à chaque tri, jamais repris de la mémoire. Une photo notée, rejetée ou retouchée prend la décision correspondante dans `organise` et n'est envoyée ni au pré-tri ni à Claude ; le sidecar suit sa photo dans `apply` et `undo` | Le choix de l'utilisateur dans son logiciel est plus sûr qu'une estimation. Pas de bibliothèque XML : les champs utiles sont des attributs ou éléments simples |
-| **EXIF** | `kamadak-exif` (JPEG, HEIF, PNG, WebP, TIFF) | Rust pur |
-| **Vidéo** | `ffprobe` / `ffmpeg` en sous-processus ; vignettes Synology `@eaDir` en secours | |
-| **Partages réseau** | Montés par le système : « Se connecter » lance `open smb://…` (macOS) ou `gio mount` (Linux) ; chemin UNC direct sous Windows | Le système garde le mot de passe dans son trousseau ; PhotoSift ne le voit jamais |
-| **Programmes externes** | `tools.rs` les cherche dans le PATH, dans les dossiers d'installation courants, puis via le shell de connexion | Une app lancée depuis le Finder n'hérite pas du PATH du terminal |
+| **Claude** | `vision::Claude` reads, for each batch, the choice made in Settings (`vision/access.rs`, `claude.json`) and hands over to one of the two. **Subscription** (`vision/cli.rs`): `claude -p --input-format stream-json --output-format stream-json --json-schema …`, without tools, without settings or `CLAUDE.md`, without MCP, without a saved session, `ANTHROPIC_API_KEY` removed. **API key** (`vision/api.rs`): `POST /v1/messages` on `api.anthropic.com` with `x-api-key`, same instruction, same message (base64 images, 640 px) and same schema through `output_config.format`; cost computed from `usage`. Status: `claude auth status`, or `GET /v1/models`, which costs nothing. Nothing is chosen by default: Claude is then unavailable and the cleanup continues locally | The subscription costs nothing extra; the API key works without Claude Code. No official Rust SDK, hence the direct HTTP call (`ureq`, already used for Ollama). Both answer formats are covered by tests, the API with a fake local server |
+| **Updates** | `update/mod.rs`: `GET /repos/florent-haffner/photosift/releases/latest` (anonymous, 10 s), version compared field by field, announced only if this system's installer is published. `update/install.rs`: the file name comes from the parsed version and cargo-packager's convention (`PhotoSift_<v>_aarch64.dmg`, `photosift-app_<v>_x86_64.AppImage`, `photosift-app_<v>_x64-setup.exe`), the `.sha256` published by `release.yml` is checked, then: `hdiutil` + `rsync` into the `.app` in place (macOS), renaming of the AppImage (Linux), NSIS installer in passive mode that relaunches the app (Windows). Only versions built by `release.yml` (`PHOTOSIFT_CHANNEL=release`) look for an update | A single copy of the app, in the same place; nothing installed without a click and a verified checksum |
+| **SigLIP** | `ort` (ONNX Runtime 1.31) on the `Xenova/siglip-base-patch16-224` image encoder in fp16 (twice as fast on GPU as fp32, same result). A single GPU path for all three systems: ONNX Runtime's WebGPU engine (Dawn), which goes through Metal on macOS, Direct3D 12 on Windows and Vulkan on Linux. CUDA and DirectML remain build options. Dawn (the WebGPU engine) is a shared library shipped in each installer (`packaging/<system>.json`); on Linux it requires glibc 2.38. An accelerator that fails falls back to all CPU cores. Text embeddings are precomputed | No PyTorch or tokenizer to ship; same result as the reference model, GPU included (test `siglip_matches_the_reference_model`). CoreML refuses this export, and the int8 version drifts too far from the model (cosine 0.90) |
+| **Local VLM** | Ollama's HTTP API (`/api/generate`, base64 image, temperature 0), for example `qwen3.6:27b` | Uses the models already installed |
+| **JPEG** | `jpeg-decoder` with DCT downscaling (1/2, 1/4, 1/8) down to 1,280 px, `fast_image_resize` (SIMD), `jpeg-encoder` | Downscaled decoding avoids decompressing 12 Mpx to keep 1.6 |
+| **HEIC / AVIF** | macOS: ImageIO (hardware decoder). Linux: `heif-dec` / `heif-convert` (libheif-examples package), or libheif linked with the `heif` feature. Windows and fallback: ffmpeg | libheif ≥ 1.18, required by `libheif-rs`, is not yet in common distributions |
+| **RAW** | In-house reader: TIFF metadata and CR3 ISO-BMFF boxes, largest embedded JPEG (SOF0 to SOF2); ImageIO as a fallback on macOS | No C library to ship; see `raw.rs` |
+| **XMP** (Lightroom, Camera Raw, Capture One, darktable) | `xmp.rs`: `.xmp` sidecar of a RAW (`IMG.xmp`) or of a file (`IMG.JPG.xmp`), otherwise a packet embedded in the first 512 KB. Rating (−1 to 5), label, edits (non-zero `crs:` settings, crop, white balance, local corrections), software. Read at each cleanup, never taken from memory. A rated, rejected or edited photo gets the matching decision in `organise` and is sent neither to pre-sorting nor to Claude; the sidecar follows its photo in `apply` and `undo` | The user's choice in their software is safer than an estimate. No XML library: the useful fields are simple attributes or elements |
+| **EXIF** | `kamadak-exif` (JPEG, HEIF, PNG, WebP, TIFF) | Pure Rust |
+| **Video** | `ffprobe` / `ffmpeg` as subprocesses; Synology `@eaDir` thumbnails as a fallback | |
+| **Network shares** | Mounted by the system: "Connect" runs `open smb://…` (macOS) or `gio mount` (Linux); direct UNC path on Windows | The system keeps the password in its keychain; PhotoSift never sees it |
+| **External programs** | `tools.rs` looks for them in the PATH, in the usual installation folders, then through the login shell | An app launched from the Finder does not inherit the terminal's PATH |
 
 ## Interface
 
-L'interface est en egui (rendu immédiat sur le GPU, identique sur les trois systèmes), dans `app/src` :
+The interface is in egui (immediate-mode rendering on the GPU, identical on the three systems), in `app/src`:
 
-| Module | Rôle |
+| Module | Role |
 |---|---|
-| `app.rs` | La fenêtre : halos de couleur en fond, barre du haut (Claude, mise à jour disponible, réglages, thème, langue), navigation, notifications, `--screenshot` |
-| `settings.rs` | Réglages : accès à Claude (abonnement ou clé API, test, suppression), mises à jour (recherche au lancement, téléchargement, redémarrage), à propos |
-| `home.rs` | Accueil et tris récents |
-| `wizard/` | Assistant en trois étapes, un fichier chacune : `source.rs` (sélecteur natif `rfd`, lieux de `core::places`, montage SMB), `backup.rs`, `analysis.rs` (Claude, modèle local et son téléchargement, catégories) |
-| `job.rs` | Progression (étapes, journal, contenu de la photothèque), résultat et annulation |
-| `review/` | `mod.rs` : état et barre du bas ; `periods.rs` : liste des périodes ; `gallery.rs` : onglets et grille virtualisée ; `viewer.rs` : visionneuse au clavier ; `apply.rs` : dialogue d'application |
-| `thumbs.rs` | Vignettes décodées en tâche de fond, envoyées au GPU, oubliées au-delà d'un budget (900) |
-| `theme.rs`, `widgets.rs`, `fonts.rs` | Palette anthracite et couleurs chaudes, cartes translucides, boutons dégradés ; polices système |
-| `i18n.rs`, `format.rs`, `prefs.rs` | Textes FR/EN, dates et durées (nombres et tailles viennent de `core::i18n`), préférences (thème, langue, mises à jour, derniers réglages) |
+| `app.rs` | The window: colour halos in the background, top bar (Claude, update available, settings, theme, language), navigation, notifications, `--screenshot` |
+| `settings.rs` | Settings: access to Claude (subscription or API key, test, removal), updates (check at launch, download, restart), about |
+| `home.rs` | Home and recent cleanups |
+| `wizard/` | Three-step wizard, one file each: `source.rs` (native `rfd` picker, places from `core::places`, SMB mounting), `backup.rs`, `analysis.rs` (Claude, local model and its download, categories) |
+| `job.rs` | Progress (steps, log, contents of the library), result and cancellation |
+| `review/` | `mod.rs`: state and bottom bar; `periods.rs`: list of periods; `gallery.rs`: tabs and virtualised grid; `viewer.rs`: keyboard viewer; `apply.rs`: apply dialog |
+| `thumbs.rs` | Thumbnails decoded in the background, sent to the GPU, forgotten beyond a budget (900) |
+| `theme.rs`, `widgets.rs`, `fonts.rs` | Anthracite palette and warm colours, translucent cards, gradient buttons; system fonts |
+| `i18n.rs`, `format.rs`, `prefs.rs` | FR/EN texts, dates and durations (numbers and sizes come from `core::i18n`), preferences (theme, language, updates, last settings) |
 
-L'interface appelle directement le moteur (`JobManager`, `review`) : pas de serveur ni de port réseau. Elle relit
-l'état d'un tri toutes les 500 ms pendant qu'il travaille.
+The interface calls the engine directly (`JobManager`, `review`): no server or network port. It re-reads a cleanup's
+state every 500 ms while it works.
 
-## Concurrence
+## Concurrency
 
-- **Un thread par tri** exécute les étapes ; l'interface relit son état toutes les 500 ms pendant qu'il travaille.
-- **Analyse** : Rayon, un thread par cœur ; les résultats remontent par un canal et sont écrits par lots.
-- **Claude** : N threads (3 par défaut) se partagent la file des lots ; chaque lot est un processus `claude`.
-  Nouvelle tentative avec attente exponentielle ; arrêt net si la connexion au compte manque.
-- **GPU** : une session ONNX par processus, partagée entre les tris ; lots de 32 images.
-- **SQLite** (`rusqlite`, SQLite embarqué) en mode WAL, une connexion protégée par un mutex.
+- **One thread per cleanup** runs the steps; the interface re-reads its state every 500 ms while it works.
+- **Analysis**: Rayon, one thread per core; results come back through a channel and are written in batches.
+- **Claude**: N threads (3 by default) share the queue of batches; each batch is a `claude` process. Retry with
+  exponential backoff; hard stop if the account connection is missing.
+- **GPU**: one ONNX session per process, shared between cleanups; batches of 32 images.
+- **SQLite** (`rusqlite`, embedded SQLite) in WAL mode, one connection protected by a mutex.
 
-## Étendre
+## Extending
 
-- **Nouvelle catégorie** : `config::CATEGORIES` et `default_policy` ; la consigne de `vision/mod.rs` ; `prefilter::CLASSES`
-  et les descriptions de `scripts/siglip_classes.py` (puis relancer le script) ; les libellés de `app/src/i18n.rs` ; les
-  raisons dans `i18n.rs`.
-- **Nouveau signal local** : `heuristics::analyse` ou `analyse_one` (`pipeline/analyse.rs`), puis la priorité dans
-  `combine` (`pipeline/organise.rs`).
-- **Nouvelle étape** : un fichier dans `pipeline/`, une entrée dans `pipeline::STEPS` et dans le `match` de
-  `jobs.rs` ; la frise de `app/src/job.rs` la reprend d'elle-même.
-- **Nouvelle source** (WebDAV, Synology Photos…) : aujourd'hui `sources::Source` est un dossier ; en faire un trait
-  avec `walk`, `read`, `move_to`, `remove`.
+- **New category**: `config::CATEGORIES` and `default_policy`; the instruction in `vision/mod.rs`; `prefilter::CLASSES`
+  and the descriptions in `scripts/siglip_classes.py` (then rerun the script); the labels in `app/src/i18n.rs`; the
+  reasons in `i18n.rs`.
+- **New local signal**: `heuristics::analyse` or `analyse_one` (`pipeline/analyse.rs`), then its priority in `combine`
+  (`pipeline/organise.rs`).
+- **New step**: a file in `pipeline/`, an entry in `pipeline::STEPS` and in the `match` of `jobs.rs`; the timeline in
+  `app/src/job.rs` picks it up by itself.
+- **New source** (WebDAV, Synology Photos…): today `sources::Source` is a folder; make it a trait with `walk`, `read`,
+  `move_to`, `remove`.
 
-## Tests et outils
+## Tests and tools
 
-| Commande | Couvre |
+| Command | Covers |
 |---|---|
-| `make check` | `cargo fmt`, clippy sans avertissement (avec et sans le modèle local), tests : unitaires, tri complet sur une photothèque synthétique avec un faux Claude (sauvegarde, revue, corbeille, rangement, annulation, mémoire), reprise après arrêt, et l'interface de bout en bout (`egui_kittest` : accueil, assistant, tri avec un faux Claude, décisions en revue, clé API enregistrée puis supprimée dans les Réglages). Ni réseau, ni GPU, ni Claude |
-| `make test-gpu` | Le vrai SigLIP sur le GPU de la machine, comparé au modèle de référence |
-| `make calibrate DIR=…` | Pré-tri face à Claude sur un échantillon d'une vraie photothèque (ne modifie rien) |
-| `make samples` | Une photothèque de test libre de droits (Openverse, raw.pixls.us) dans `samples/` |
-| CI (`.github/workflows/ci.yml`) | Les mêmes vérifications et les installateurs sur Linux et Windows, gardés comme artefacts (macOS : `make check bundle` sur un Mac) |
-| Release (`release.yml`) | Au tag `vX.Y.Z` : `.exe`, `.deb` et AppImage dans une release GitHub en brouillon, chacun avec son `.sha256` ; sur un Mac, `make release-macos UPLOAD=1` construit le `.dmg` depuis les sources du tag, l'envoie et publie ; ces versions-là cherchent les mises à jour |
+| `make check` | `cargo fmt`, clippy without warnings (with and without the local model), tests: unit tests, a full cleanup on a synthetic library with a fake Claude (backup, review, trash, filing, undo, memory), resumption after a stop, and the interface end to end (`egui_kittest`: home, wizard, cleanup with a fake Claude, decisions in the review, API key saved then removed in Settings). No network, GPU or Claude |
+| `make test-gpu` | The real SigLIP on the machine's GPU, compared with the reference model |
+| `make calibrate DIR=…` | Pre-sorting against Claude on a sample of a real library (changes nothing) |
+| `make samples` | A royalty-free test library (Openverse, raw.pixls.us) in `samples/` |
+| CI (`.github/workflows/ci.yml`) | The same checks and the installers on Linux and Windows, kept as artefacts (macOS: `make check bundle` on a Mac) |
+| Release (`release.yml`) | On tag `vX.Y.Z`: `.exe`, `.deb` and AppImage in a draft GitHub release, each with its `.sha256`; on a Mac, `make release-macos UPLOAD=1` builds the `.dmg` from the tag's sources, uploads it and publishes; these versions look for updates |

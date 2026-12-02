@@ -1,75 +1,74 @@
-# Analyse : le modèle d'images local sur le GPU du Mac, en Rust
+# Analysis: the local image model on the Mac's GPU, in Rust
 
-Novembre 2026, Mac M5 Pro. Le problème : en Rust, le pré-tri SigLIP n'atteignait pas la vitesse de la version Python
-(PyTorch sur MPS). Cette note mesure les options possibles en Rust et dit lesquelles valent l'effort.
+November 2026, Mac M5 Pro. The problem: in Rust, SigLIP pre-sorting did not reach the speed of the Python version
+(PyTorch on MPS). This note measures the possible options in Rust and says which ones are worth the effort.
 
-## Résumé
+## Summary
 
-- **Fait** : le modèle ONNX en **fp16** sur **WebGPU** atteint **105 images/s**, contre 58 en fp32, pour un résultat
-  identique au modèle de référence (cosinus 0,9999). C'est le même code sur macOS, Windows et Linux, et le
-  téléchargement passe de 372 à 186 Mo.
-- **Encore possible** : PyTorch sur MPS reste plus rapide (147 images/s en fp32, 439 en fp16). Pour s'en approcher en
-  Rust, il faut parler directement au GPU d'Apple : MLX (`mlx-rs`), MPSGraph ou Core ML. Chaque option demande un à
-  quatre jours de travail et ne profite qu'au Mac.
-- **Recommandation** : ne pas aller plus loin pour l'instant. À 105 images/s, le pré-tri de 100 000 photos prend
-  environ 16 minutes, alors que Claude en prend plusieurs heures. Si le besoin apparaît, MLX est la piste la plus
-  rentable.
+- **Done**: the ONNX model in **fp16** on **WebGPU** reaches **105 images/s**, against 58 in fp32, for a result
+  identical to the reference model (cosine 0.9999). It is the same code on macOS, Windows and Linux, and the download
+  goes from 372 to 186 MB.
+- **Still possible**: PyTorch on MPS remains faster (147 images/s in fp32, 439 in fp16). To get close to it in Rust,
+  we would have to talk directly to Apple's GPU: MLX (`mlx-rs`), MPSGraph or Core ML. Each option takes one to four
+  days of work and only benefits the Mac.
+- **Recommendation**: go no further for now. At 105 images/s, pre-sorting 100,000 photos takes about 16 minutes,
+  whereas Claude takes several hours. If the need arises, MLX is the most cost-effective lead.
 
-## Mesures
+## Measurements
 
-SigLIP base (patch 16, 224 px), lots de 32 images, Mac M5 Pro (18 cœurs). « Modèle seul » exclut la préparation des
-images (redimensionnement à 224 px), qui se fait désormais sur tous les cœurs.
+SigLIP base (patch 16, 224 px), batches of 32 images, Mac M5 Pro (18 cores). "Model only" excludes image preparation
+(resizing to 224 px), which now runs on all cores.
 
-| Moteur | Langage | fp32 | fp16 | Fidélité (cosinus avec la référence) |
+| Engine | Language | fp32 | fp16 | Fidelity (cosine with the reference) |
 |---|---|---|---|---|
-| PyTorch, MPS (référence 0.2) | Python | 147 | **439** | référence |
-| **ONNX Runtime, WebGPU (Metal)** | Rust, **en place** | 58 | **105** | 0,9999 |
-| candle, Metal (prototype) | Rust | 70 à 73 | 74 à 76 | 1,0000 |
-| candle, Metal + attention fusionnée (`sdpa`) | Rust | 73 | 76 | 1,0000 |
-| ONNX Runtime, CPU 18 cœurs | Rust | 41 | 24 | 0,98+ |
-| ONNX Runtime, CPU, int8 | Rust | 55 | — | 0,90 (écarté) |
-| ONNX Runtime, CoreML | Rust | échec | — | — |
+| PyTorch, MPS (0.2 reference) | Python | 147 | **439** | reference |
+| **ONNX Runtime, WebGPU (Metal)** | Rust, **in place** | 58 | **105** | 0.9999 |
+| candle, Metal (prototype) | Rust | 70 to 73 | 74 to 76 | 1.0000 |
+| candle, Metal + fused attention (`sdpa`) | Rust | 73 | 76 | 1.0000 |
+| ONNX Runtime, 18-core CPU | Rust | 41 | 24 | 0.98+ |
+| ONNX Runtime, CPU, int8 | Rust | 55 | — | 0.90 (rejected) |
+| ONNX Runtime, CoreML | Rust | failure | — | — |
 
-Ce que disent ces chiffres :
-- **Le goulot est le calcul matriciel sur le GPU.** Avec un seul cœur CPU, WebGPU garde la même vitesse : le GPU fait
-  bien le travail. Préparer les images en parallèle n'a rien changé pour WebGPU. candle, autre implémentation
-  complète, plafonne au même niveau.
-- **PyTorch passe par MPSGraph**, la bibliothèque d'Apple. Ses multiplications de matrices sont réglées à la main pour
-  chaque génération de puce, et la demi-précision y est très rapide. Ni WebGPU (Dawn) ni candle n'utilisent ces
-  routines : ils écrivent leurs propres shaders.
-- **La demi-précision** double la vitesse sous WebGPU et la triple sous MPS, sans perte mesurable pour ce tri.
-- **CoreML refuse l'export ONNX actuel.** Le format MLProgram bute d'abord sur une convolution sans `pads` explicite ;
-  corrigée, il bute sur les formes dynamiques, même avec une taille de lot fixée. Le format NeuralNetwork échoue sur
-  la tête d'attention.
+What these figures say:
+- **The bottleneck is matrix computation on the GPU.** With a single CPU core, WebGPU keeps the same speed: the GPU does
+  the work. Preparing images in parallel changed nothing for WebGPU. candle, another complete implementation, plateaus
+  at the same level.
+- **PyTorch goes through MPSGraph**, Apple's library. Its matrix multiplications are hand-tuned for each chip
+  generation, and half precision is very fast there. Neither WebGPU (Dawn) nor candle uses these routines: they write
+  their own shaders.
+- **Half precision** doubles the speed under WebGPU and triples it under MPS, with no measurable loss for this sorting.
+- **CoreML refuses the current ONNX export.** The MLProgram format first stumbles on a convolution without explicit
+  `pads`; once fixed, it stumbles on dynamic shapes, even with a fixed batch size. The NeuralNetwork format fails on
+  the attention head.
 
-## Options en Rust pour aller plus loin
+## Options in Rust to go further
 
-| Option | Comment | Gain attendu sur Mac | Effort | Risques |
+| Option | How | Expected gain on Mac | Effort | Risks |
 |---|---|---|---|---|
-| **A. MLX via `mlx-rs`** | Réécrire l'encodeur ViT (une trentaine de couches : linéaires, LayerNorm, GELU, attention, tête d'attention) avec les modules `mlx-rs`, et charger les poids `safetensors` de Hugging Face. MLX est la bibliothèque d'Apple pour ses GPU | Probablement comparable à MPS en fp16, soit 300 à 450 images/s | 1 à 2 jours | Compilation de MLX (C++ et shaders Metal) dans la CI macOS ; seulement sur Mac ; vérifier la fidélité |
-| **B. MPSGraph via `objc2`** | Construire le même graphe avec les liaisons `objc2-metal-performance-shaders-graph` : c'est ce que fait PyTorch | Comme PyTorch (147 fp32, environ 440 fp16) | 3 à 4 jours | API Objective-C verbeuse, beaucoup de code de liaison ; seulement sur Mac |
-| **C. Core ML via `objc2-core-ml`** | Convertir le modèle une fois avec coremltools (Python, côté développement, comme `scripts/siglip_classes.py`) en `.mlpackage`, puis l'exécuter en Rust. Core ML choisit GPU ou Neural Engine | Potentiellement le plus rapide, et le plus économe en énergie (Neural Engine) | 1 à 2 jours | Le modèle converti doit être hébergé publiquement (dépôt privé) ou embarqué dans l'app (+180 Mo) ; le modèle n'existe qu'au format Apple |
-| D. Réparer l'export pour le CoreML d'ONNX Runtime | Réexporter le modèle à formes statiques, contourner les opérateurs refusés | Incertain | 1 jour, avec un résultat incertain | Déjà deux essais infructueux ; la couverture de CoreML par ONNX Runtime reste partielle pour les transformers |
-| E. Améliorer candle | Optimiser ses multiplications de matrices Metal | Incertain | Long | Travail sur une bibliothèque tierce |
+| **A. MLX through `mlx-rs`** | Rewrite the ViT encoder (some thirty layers: linear, LayerNorm, GELU, attention, attention head) with the `mlx-rs` modules, and load the Hugging Face `safetensors` weights. MLX is Apple's library for its GPUs | Probably comparable to MPS in fp16, i.e. 300 to 450 images/s | 1 to 2 days | Building MLX (C++ and Metal shaders) in the macOS CI; Mac only; check fidelity |
+| **B. MPSGraph through `objc2`** | Build the same graph with the `objc2-metal-performance-shaders-graph` bindings: that is what PyTorch does | Like PyTorch (147 fp32, about 440 fp16) | 3 to 4 days | Verbose Objective-C API, a lot of binding code; Mac only |
+| **C. Core ML through `objc2-core-ml`** | Convert the model once with coremltools (Python, on the development side, like `scripts/siglip_classes.py`) into a `.mlpackage`, then run it in Rust. Core ML chooses GPU or Neural Engine | Potentially the fastest, and the most energy-efficient (Neural Engine) | 1 to 2 days | The converted model must be hosted publicly (private repository) or embedded in the app (+180 MB); the model only exists in Apple's format |
+| D. Fix the export for ONNX Runtime's CoreML | Re-export the model with static shapes, work around the refused operators | Uncertain | 1 day, with an uncertain result | Already two failed attempts; ONNX Runtime's CoreML coverage remains partial for transformers |
+| E. Improve candle | Optimise its Metal matrix multiplications | Uncertain | Long | Work on a third-party library |
 
-Toutes ces options ne concernent que le Mac. Sous Windows et Linux, WebGPU (Direct3D 12, Vulkan) reste le chemin
-commun ; CUDA et DirectML sont disponibles en option si la 2080 Ti s'y montre nettement plus rapide.
+All these options only concern the Mac. On Windows and Linux, WebGPU (Direct3D 12, Vulkan) remains the common path;
+CUDA and DirectML are available as options if the 2080 Ti turns out to be clearly faster with them.
 
-## Recommandation
+## Recommendation
 
-1. **Garder WebGPU fp16 comme chemin unique** : c'est fait. 105 images/s sur Mac, et probablement davantage sur la
-   2080 Ti, très à l'aise en demi-précision. À mesurer.
-2. **Ne pas lancer A, B ou C maintenant.** Passer de 16 à environ 4 minutes de pré-tri sur 100 000 photos ne change
-   rien à l'expérience tant que Claude prend des heures. Le levier le plus fort reste de **réduire les appels à
-   Claude** : la tête apprise tranche déjà 31 % des photos de la photothèque de test.
-3. **Si le Mac devient le goulot** (par exemple en mode « local uniquement » sur une très grosse photothèque) :
-   choisir **A (MLX)**. Il offre le meilleur rapport gain sur effort, et le code reste en Rust. Le brancher comme
-   moteur macOS derrière la même interface `Embedder`, et garder WebGPU en repli.
+1. **Keep WebGPU fp16 as the single path**: done. 105 images/s on Mac, and probably more on the 2080 Ti, very
+   comfortable in half precision. To be measured.
+2. **Do not start A, B or C now.** Going from 16 to about 4 minutes of pre-sorting on 100,000 photos changes nothing to
+   the experience while Claude takes hours. The strongest lever remains **reducing the calls to Claude**: the learned
+   head already settles 31 % of the photos in the test library.
+3. **If the Mac becomes the bottleneck** (for example in "local only" mode on a very large library): choose **A (MLX)**.
+   It offers the best gain-to-effort ratio, and the code stays in Rust. Plug it in as the macOS engine behind the same
+   `Embedder` interface, and keep WebGPU as a fallback.
 
-## Reproduire
+## Reproduce
 
-- Moteur en place : `cargo run --release --features webgpu --example bench -p photosift-core -- <dossier de JPEG>`
-  (`PHOTOSIFT_GPU=off` pour le CPU).
-- Fidélité : `make test-gpu`.
-- Le prototype candle n'est pas versionné : une quarantaine de lignes autour de
-  `candle_transformers::models::siglip::VisionModel`, avec les poids `google/siglip-base-patch16-224`.
+- Engine in place: `cargo run --release --features webgpu --example bench -p photosift-core -- <folder of JPEGs>`
+  (`PHOTOSIFT_GPU=off` for the CPU).
+- Fidelity: `make test-gpu`.
+- The candle prototype is not versioned: some forty lines around
+  `candle_transformers::models::siglip::VisionModel`, with the `google/siglip-base-patch16-224` weights.
