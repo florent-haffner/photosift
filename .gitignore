@@ -16,5 +16,5 @@ sample-library/
 __pycache__/
 .venv/
 
-# Local notes, not versioned
-docs/notes/
+# Local notes: never committed (docs/ is versioned)
+/notes/
