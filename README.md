@@ -165,7 +165,7 @@ Limites :
 - Tris planifiés : scan hebdomadaire des nouveautés, avec notification quand une revue attend.
 - Intégration Synology Photos (API DSM) : albums, personnes, sans passer par le système de fichiers.
 - Étiquettes et recherche (« plage », « anniversaire ») à partir des légendes que Claude produit déjà.
-- Installateurs signés (Developer ID, Authenticode) et mise à jour intégrée.
+- Installateurs signés (Developer ID, Authenticode).
 
 ## Développement
 
@@ -186,6 +186,7 @@ make run
 | `make run` | L'application de bureau |
 | `make bundle`, `make install` | Les installateurs de ce système dans `dist/packages/` ; sur Mac, `install` copie l'app dans `/Applications` |
 | `make ci` | La CI GitHub sur la branche courante : vérifications et installateurs de Linux et Windows |
+| `make status` | Connexion à Claude, modèle local, GPU, ffmpeg |
 | `make model`, `make test-gpu` | Télécharger SigLIP ; le vérifier sur le GPU face au modèle de référence |
 | `make samples` | Une photothèque de test sous licence libre dans `samples/` (Openverse, raw.pixls.us) |
 | `make calibrate DIR=…` | Mesurer le pré-tri face à Claude sur un échantillon (ne modifie rien) |
@@ -201,7 +202,8 @@ crates/photosift-core/src/
   vision/        Claude par lots, sortie JSON imposée : cli.rs (abonnement), api.rs (clé API), access.rs (le choix, la clé)
   update/        nouvelle version sur GitHub ; install.rs : téléchargement vérifié (SHA-256) et remplacement
   prefilter/     SigLIP : modèle et téléchargement, embeddings (ONNX Runtime, WebGPU), tête apprise ; Ollama
-  media/         dates, métadonnées, images (HEIC, réduction, JPEG), vidéo (ffmpeg) ; raw.rs : RAW
+  media/         dates, métadonnées, images (HEIC, réduction, JPEG), vidéo (ffmpeg)
+  raw.rs         RAW : métadonnées et aperçu intégré ; imageio.rs : ImageIO sur Mac (HEIC, AVIF, RAW)
   sources.rs     accès aux fichiers d'une photothèque ; places.rs : ce que propose le sélecteur de dossier
   xmp.rs         notes, rejets, libellés et retouches lus dans le XMP (Lightroom, Capture One, darktable)
   heuristics.rs  captures, netteté, images uniformes, dHash ; backup.rs : zip / 7z vérifiés
