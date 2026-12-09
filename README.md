@@ -217,3 +217,7 @@ photosift scan ~/Pictures/Export --vision uncertain
 
 It shows the proposal without changing anything. The Python version (LangGraph, Agent SDK) is kept under the tag
 `v0.2.0`.
+
+## License
+
+MIT: see [LICENSE](LICENSE).
