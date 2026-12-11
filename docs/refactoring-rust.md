@@ -143,8 +143,4 @@ Duplicates removed:
 
 ## Next
 
-1. Run the CI (`make ci`) to check the Windows and Linux builds, then test the application on the PC.
-2. Calibrate pre-sorting on your photos: `make calibrate DIR=… N=1500` (about 190 Claude requests).
-3. Measure WebGPU on the 2080 Ti; if CUDA does clearly better there, offer it in the Linux installer.
-4. Sign the installers (Developer ID, Authenticode), then tag `v0.3.0` (the `rust` branch is already merged into
-   `master`).
+The remaining steps are in [TODO.md](../TODO.md).

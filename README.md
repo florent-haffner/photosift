@@ -157,11 +157,7 @@ Limits:
 
 ## Roadmap
 
-- Dashboard per library: evolution, volume per year, duplicates, recoverable space.
-- Scheduled cleanups: weekly scan of new photos, with a notification when a review is waiting.
-- Synology Photos integration (DSM API): albums, people, without going through the file system.
-- Tags and search ("beach", "birthday") from the captions Claude already produces.
-- Signed installers (Developer ID, Authenticode).
+What comes next, in order, is in [TODO.md](TODO.md).
 
 ## Development
 
