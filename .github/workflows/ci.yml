@@ -2,13 +2,13 @@
 # macOS runner minute counts ten times). The bundles are kept as workflow
 # artifacts (Actions › run › Artifacts) to try a version without publishing it.
 # Runs on demand (Actions › CI › Run workflow, or `gh workflow run ci.yml`) and on pushes to development
-# branches; nothing builds on pushes to main. Published builds come from release.yml, on a tag.
+# branches; nothing builds on pushes to master. Published builds come from release.yml, on a tag.
 name: CI
 
 on:
   workflow_dispatch:
   push:
-    branches-ignore: [main]
+    branches-ignore: [master]
     paths-ignore: ["docs/**", "**.md"]
 
 permissions:
