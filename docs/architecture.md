@@ -165,5 +165,5 @@ state every 500 ms while it works.
 | `make test-gpu` | The real SigLIP on the machine's GPU, compared with the reference model |
 | `make calibrate DIR=…` | Pre-sorting against Claude on a sample of a real library (changes nothing) |
 | `make samples` | A royalty-free test library (Openverse, raw.pixls.us) in `samples/` |
-| CI (`.github/workflows/ci.yml`) | The same checks and the installers on Linux and Windows, kept as artefacts (macOS: `make check bundle` on a Mac); on pushes to `master` and `dev`, and on demand (`make ci` for another branch) |
+| CI (`.github/workflows/ci.yml`) | The same checks and the installers on Linux and Windows, kept as artefacts (macOS: `make check bundle` on a Mac); on pushes to `master` and on demand (`make ci` for another branch) |
 | Release (`release.yml`) | On tag `vX.Y.Z`: `.exe`, `.deb` and AppImage in a draft GitHub release, each with its `.sha256`; on a Mac, `make release-macos UPLOAD=1` builds the `.dmg` from the tag's sources, uploads it and publishes; these versions look for updates |
