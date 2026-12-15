@@ -1,15 +1,15 @@
 # Checks (fmt, clippy, tests) and installable builds on Linux and Windows (macOS: `make check bundle` on a Mac, as a
 # macOS runner minute counts ten times). The bundles are kept as workflow
 # artifacts (Actions › run › Artifacts) to try a version without publishing it.
-# Runs on pushes to master (code changes only) and on demand (Actions › CI › Run workflow, or `make ci` /
-# `gh workflow run ci.yml` for any branch); nothing builds on pushes to dev or other branches (2026-12-15).
+# Runs on pushes to master and dev (code changes only) and on demand (Actions › CI › Run workflow, or `make ci` /
+# `gh workflow run ci.yml` for any branch); nothing builds on pushes to other branches (2026-12-15).
 # Published builds come from release.yml, on a tag.
 name: CI
 
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, dev]
     paths-ignore: ["docs/**", "**.md"]
 
 permissions:
