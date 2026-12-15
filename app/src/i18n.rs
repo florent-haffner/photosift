@@ -60,9 +60,6 @@ fn text(key: &str) -> (&'static str, &'static str) {
         "how4d" => {
             ("Month by month, then move rejects to a trash you can undo.", "Mois par mois, puis corbeille annulable.")
         }
-        "theme_light" => ("Light", "Clair"),
-        "theme_dark" => ("Dark", "Sombre"),
-        "theme_system" => ("Auto", "Auto"),
         "claude_ok" => ("Claude connected", "Claude connecté"),
         "claude_off" => ("Claude not connected", "Claude non connecté"),
         "claude_help" => (
@@ -167,9 +164,6 @@ fn text(key: &str) -> (&'static str, &'static str) {
         "this_computer" => ("This computer or mounted share", "Cet ordinateur ou partage monté"),
         "network" => ("Network share (SMB)", "Partage réseau (SMB)"),
         "places" => ("Places", "Emplacements"),
-        "network_places" => ("Network & drives", "Réseau et disques"),
-        "up" => ("Up", "Remonter"),
-        "choose_this" => ("Use this folder", "Choisir ce dossier"),
         "media_here" => ("{n} photos or videos directly here", "{n} photos ou vidéos directement ici"),
         "selected" => ("Selected", "Sélection"),
         "smb_host" => ("Server (name or address)", "Serveur (nom ou adresse)"),
@@ -319,7 +313,6 @@ fn text(key: &str) -> (&'static str, &'static str) {
         "undo" => ("Undo", "Annuler le tri"),
         "undo_done" => ("{n} files restored to their place.", "{n} fichiers remis à leur place."),
         "backup_at" => ("Backup", "Sauvegarde"),
-        "trash_at" => ("Trash folder", "Corbeille"),
         "new_cleanup" => ("New cleanup", "Nouveau tri"),
         "removed" => (
             "Cleanup removed (the library and backups are untouched).",
@@ -377,7 +370,6 @@ fn text(key: &str) -> (&'static str, &'static str) {
         "live_pair" => {
             ("Live Photo: its short video follows the photo", "Live Photo : sa courte vidéo suit le sort de la photo")
         }
-        "pairs" => ("{n} with JPEG", "{n} avec JPEG"),
         "kept_copy" => ("Copy that stays", "Copie conservée"),
         "kept_copy_d" => ("The best shot of this group is kept.", "La meilleure photo de ce groupe est gardée."),
         "cat.photo" => ("Photo", "Photo"),
