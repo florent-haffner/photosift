@@ -54,152 +54,10 @@ impl Review {
                     let pic = vec2(size.x - 340.0, size.y);
                     let (rect, _) = ui.allocate_exact_size(pic, Sense::hover());
                     ui.painter().rect_filled(rect, CornerRadius { nw: 18, sw: 18, ne: 0, se: 0 }, Color32::BLACK);
-                    let tex = app
-                        .thumbs
-                        .get(ui.ctx(), thumbs::file(&self.root, item.id, true))
-                        .or_else(|| app.thumbs.get(ui.ctx(), thumbs::file(&self.root, item.id, false)));
-                    if let Some(tex) = tex {
-                        let ts = tex.size_vec2();
-                        let scale = (rect.width() / ts.x).min(rect.height() / ts.y);
-                        let r = Rect::from_center_size(rect.center(), ts * scale);
-                        ui.painter().image(
-                            tex.id(),
-                            r,
-                            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                            Color32::WHITE,
-                        );
-                    } else if item.kind == "video" {
-                        ui.painter().text(
-                            rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            ph::FILM_STRIP,
-                            font(60.0, Weight::Regular),
-                            Color32::WHITE,
-                        );
-                    }
-                    for (glyph, at, enabled, target) in [
-                        (ph::CARET_LEFT, rect.left_center() + vec2(30.0, 0.0), i > 0, i.wrapping_sub(1)),
-                        (ph::CARET_RIGHT, rect.right_center() - vec2(30.0, 0.0), i + 1 < self.items.len(), i + 1),
-                    ] {
-                        if !enabled {
-                            continue;
-                        }
-                        let r = Rect::from_center_size(at, vec2(42.0, 42.0));
-                        let resp = ui.interact(r, ui.scope_id().with(("nav", glyph)), Sense::click());
-                        ui.painter().circle_filled(
-                            at,
-                            21.0,
-                            Color32::from_white_alpha(if resp.hovered() { 60 } else { 34 }),
-                        );
-                        ui.painter().text(
-                            at,
-                            egui::Align2::CENTER_CENTER,
-                            glyph,
-                            font(20.0, Weight::Regular),
-                            Color32::WHITE,
-                        );
-                        if resp.clicked() {
-                            self.viewer = Some(target);
-                        }
-                    }
+                    self.picture(app, ui, rect, &item, i);
                     ui.vertical(|ui| {
                         egui::Frame::new().inner_margin(Margin::same(18)).show(ui, |ui| {
-                            ui.set_width(300.0);
-                            ui.horizontal(|ui| {
-                                crate::widgets::chip(
-                                    ui,
-                                    &t(&format!("{}_s", item.decision)),
-                                    decision_color(&p, &item.decision),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if crate::widgets::icon_button(ui, ph::X, &t("cancel")).clicked() {
-                                        close = true;
-                                    }
-                                });
-                            });
-                            ui.label(text(t(&format!("cat.{}", item.category)), 20.0, Weight::Semibold));
-                            if !item.ai_caption.is_empty() {
-                                caption(ui, &item.ai_caption);
-                            }
-                            if !item.ai_reason.is_empty() {
-                                let who = if item.verdict_source.as_deref().is_some_and(|s| s.starts_with("local")) {
-                                    t("local_sort")
-                                } else {
-                                    t("ai_says")
-                                };
-                                egui::Frame::new()
-                                    .fill(p.accent_soft)
-                                    .corner_radius(CornerRadius::same(10))
-                                    .inner_margin(Margin::same(10))
-                                    .show(ui, |ui| {
-                                        ui.label(RichText::new(format!("{who} · {}", item.ai_reason)).size(13.0));
-                                    });
-                            }
-                            if !item.heur_reason.is_empty() && item.heur_reason != item.ai_reason {
-                                caption(ui, format!("{} · {}", t("local_says"), item.heur_reason));
-                            }
-                            if item.dup_best_id.is_some() {
-                                caption(ui, format!("{}  {} — {}", ph::COPY, t("kept_copy"), t("kept_copy_d")));
-                            }
-                            if item.has_raw {
-                                caption(ui, format!("RAW  {}", t("raw_pair")));
-                            }
-                            if item.has_live {
-                                caption(ui, format!("{}  {}", ph::APERTURE, t("live_pair")));
-                            }
-                            ui.add_space(8.0);
-                            egui::Grid::new("facts").num_columns(2).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
-                                let mut fact = |k: &str, v: String| {
-                                    ui.label(RichText::new(t(k)).size(12.5).color(p.faint));
-                                    ui.add(egui::Label::new(RichText::new(v).size(12.5)).wrap());
-                                    ui.end_row();
-                                };
-                                fact("file", item.rel.clone());
-                                fact("taken", item.taken_at.as_deref().map(format::date).unwrap_or_else(|| "—".into()));
-                                fact("date_from", t(&format!("date_src.{}", item.date_source)));
-                                fact("size", format!("{}×{} · {}", item.width, item.height, format::bytes(item.size)));
-                                if !item.camera.is_empty() {
-                                    fact("camera", item.camera.clone());
-                                }
-                                if let Some(s) = item.sharpness {
-                                    fact("sharp", format!("{s:.0}"));
-                                }
-                                if let Some(editor) = editor_facts(&item) {
-                                    let name = item.xmp_tool.clone().unwrap_or_else(|| t("editor"));
-                                    ui.label(RichText::new(name).size(12.5).color(p.faint));
-                                    ui.add(egui::Label::new(RichText::new(editor).size(12.5)).wrap());
-                                    ui.end_row();
-                                }
-                            });
-                            ui.add_space(12.0);
-                            ui.horizontal(|ui| {
-                                let keep = item.decision == "keep";
-                                if ui
-                                    .add(decision_button(&format!("{}  {}  K", ph::CHECK, t("keep")), keep, p.keep))
-                                    .clicked()
-                                {
-                                    decide = Some(Some("keep"));
-                                }
-                                if ui
-                                    .add(decision_button(
-                                        &format!("{}  {}  D", ph::X, t("delete")),
-                                        item.decision == "delete",
-                                        p.delete,
-                                    ))
-                                    .clicked()
-                                {
-                                    decide = Some(Some("delete"));
-                                }
-                            });
-                            if item.user_decision.is_some() && secondary_button(ui, "", &t("reset")).clicked() {
-                                decide = Some(None);
-                            }
-                            ui.add_space(6.0);
-                            if ui.link(format!("{}  {}", ph::ARROW_SQUARE_OUT, t("open_file"))).clicked()
-                                && let Ok(path) = self.ctx.source.path(&item.rel)
-                            {
-                                let _ = photosift_core::tools::open(&path);
-                            }
+                            self.details(ui, &item, &mut close, &mut decide);
                         });
                     });
                 });
@@ -219,6 +77,138 @@ impl Review {
         }
         if close {
             self.viewer = None;
+        }
+    }
+
+    /// The photo, scaled to fit, with the arrows to the previous and next one.
+    fn picture(&mut self, app: &mut Shared, ui: &mut Ui, rect: Rect, item: &Item, i: usize) {
+        let tex = app
+            .thumbs
+            .get(ui.ctx(), thumbs::file(&self.root, item.id, true))
+            .or_else(|| app.thumbs.get(ui.ctx(), thumbs::file(&self.root, item.id, false)));
+        if let Some(tex) = tex {
+            let ts = tex.size_vec2();
+            let scale = (rect.width() / ts.x).min(rect.height() / ts.y);
+            let r = Rect::from_center_size(rect.center(), ts * scale);
+            ui.painter().image(
+                tex.id(),
+                r,
+                Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        } else if item.kind == "video" {
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                ph::FILM_STRIP,
+                font(60.0, Weight::Regular),
+                Color32::WHITE,
+            );
+        }
+        for (glyph, at, enabled, target) in [
+            (ph::CARET_LEFT, rect.left_center() + vec2(30.0, 0.0), i > 0, i.wrapping_sub(1)),
+            (ph::CARET_RIGHT, rect.right_center() - vec2(30.0, 0.0), i + 1 < self.items.len(), i + 1),
+        ] {
+            if !enabled {
+                continue;
+            }
+            let r = Rect::from_center_size(at, vec2(42.0, 42.0));
+            let resp = ui.interact(r, ui.scope_id().with(("nav", glyph)), Sense::click());
+            ui.painter().circle_filled(at, 21.0, Color32::from_white_alpha(if resp.hovered() { 60 } else { 34 }));
+            ui.painter().text(at, egui::Align2::CENTER_CENTER, glyph, font(20.0, Weight::Regular), Color32::WHITE);
+            if resp.clicked() {
+                self.viewer = Some(target);
+            }
+        }
+    }
+
+    /// The side panel: the decision, why it was made, the facts, and the buttons to change it.
+    fn details(&self, ui: &mut Ui, item: &Item, close: &mut bool, decide: &mut Option<Option<&'static str>>) {
+        let p = palette(ui.ctx());
+        ui.set_width(300.0);
+        ui.horizontal(|ui| {
+            crate::widgets::chip(ui, &t(&format!("{}_s", item.decision)), decision_color(&p, &item.decision));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if crate::widgets::icon_button(ui, ph::X, &t("cancel")).clicked() {
+                    *close = true;
+                }
+            });
+        });
+        ui.label(text(t(&format!("cat.{}", item.category)), 20.0, Weight::Semibold));
+        if !item.ai_caption.is_empty() {
+            caption(ui, &item.ai_caption);
+        }
+        if !item.ai_reason.is_empty() {
+            let who = if item.verdict_source.as_deref().is_some_and(|s| s.starts_with("local")) {
+                t("local_sort")
+            } else {
+                t("ai_says")
+            };
+            egui::Frame::new()
+                .fill(p.accent_soft)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(format!("{who} · {}", item.ai_reason)).size(13.0));
+                });
+        }
+        if !item.heur_reason.is_empty() && item.heur_reason != item.ai_reason {
+            caption(ui, format!("{} · {}", t("local_says"), item.heur_reason));
+        }
+        if item.dup_best_id.is_some() {
+            caption(ui, format!("{}  {} — {}", ph::COPY, t("kept_copy"), t("kept_copy_d")));
+        }
+        if item.has_raw {
+            caption(ui, format!("RAW  {}", t("raw_pair")));
+        }
+        if item.has_live {
+            caption(ui, format!("{}  {}", ph::APERTURE, t("live_pair")));
+        }
+        ui.add_space(8.0);
+        egui::Grid::new("facts").num_columns(2).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+            let mut fact = |k: &str, v: String| {
+                ui.label(RichText::new(t(k)).size(12.5).color(p.faint));
+                ui.add(egui::Label::new(RichText::new(v).size(12.5)).wrap());
+                ui.end_row();
+            };
+            fact("file", item.rel.clone());
+            fact("taken", item.taken_at.as_deref().map(format::date).unwrap_or_else(|| "—".into()));
+            fact("date_from", t(&format!("date_src.{}", item.date_source)));
+            fact("size", format!("{}×{} · {}", item.width, item.height, format::bytes(item.size)));
+            if !item.camera.is_empty() {
+                fact("camera", item.camera.clone());
+            }
+            if let Some(s) = item.sharpness {
+                fact("sharp", format!("{s:.0}"));
+            }
+            if let Some(editor) = editor_facts(item) {
+                let name = item.xmp_tool.clone().unwrap_or_else(|| t("editor"));
+                ui.label(RichText::new(name).size(12.5).color(p.faint));
+                ui.add(egui::Label::new(RichText::new(editor).size(12.5)).wrap());
+                ui.end_row();
+            }
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            let keep = item.decision == "keep";
+            if ui.add(decision_button(&format!("{}  {}  K", ph::CHECK, t("keep")), keep, p.keep)).clicked() {
+                *decide = Some(Some("keep"));
+            }
+            if ui
+                .add(decision_button(&format!("{}  {}  D", ph::X, t("delete")), item.decision == "delete", p.delete))
+                .clicked()
+            {
+                *decide = Some(Some("delete"));
+            }
+        });
+        if item.user_decision.is_some() && secondary_button(ui, "", &t("reset")).clicked() {
+            *decide = Some(None);
+        }
+        ui.add_space(6.0);
+        if ui.link(format!("{}  {}", ph::ARROW_SQUARE_OUT, t("open_file"))).clicked()
+            && let Ok(path) = self.ctx.source.path(&item.rel)
+        {
+            let _ = photosift_core::tools::open(&path);
         }
     }
 }

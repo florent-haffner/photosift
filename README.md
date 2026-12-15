@@ -57,7 +57,7 @@ raw.pixls.us), after a real cleanup with Claude, by `make screenshots`.
 ## How it works
 
 1. **Photo library**: a folder, an external drive or a network share.
-   - An already **mounted** share (SMB, NFS, AFP) appears under "Network & drives". On Windows, a UNC path
+   - An already **mounted** share (SMB, NFS, AFP) appears under "Places". On Windows, a UNC path
      (`\\nas\photos`) works directly.
    - **Connect** to an SMB share: PhotoSift asks the system to mount it (Finder on Mac, gio on Linux); the password
      stays in the system keychain.
