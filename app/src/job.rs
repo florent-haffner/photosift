@@ -6,11 +6,11 @@ use egui::{Align, Layout, RichText, Ui};
 use egui_phosphor::regular as ph;
 use serde_json::Value;
 
-use crate::app::{Screen, Shared};
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::{t, tf};
 use crate::review::Review;
+use crate::state::{Go, Shared};
 use crate::theme::palette;
 use crate::theme::status_color;
 use crate::widgets::{
@@ -115,7 +115,7 @@ impl JobView {
         let status = self.status().to_string();
         ui.horizontal(|ui| {
             if crate::widgets::icon_button(ui, ph::ARROW_LEFT, &t("back")).clicked() {
-                app.go = Some(Screen::Home);
+                app.go = Some(Go::Home);
             }
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
@@ -159,7 +159,7 @@ impl JobView {
                         match app.jobs.delete(&self.id) {
                             Ok(()) => {
                                 app.toast(t("removed"), false);
-                                app.go = Some(Screen::Home);
+                                app.go = Some(Go::Home);
                             }
                             Err(e) => app.toast(format!("{e:#}"), true),
                         }
@@ -359,7 +359,7 @@ impl JobView {
                         let _ = photosift_core::tools::reveal(std::path::Path::new(path));
                     }
                     if primary_button(ui, &t("new_cleanup"), true).clicked() {
-                        app.go = Some(Screen::New(Box::new(crate::wizard::Wizard::new(app))));
+                        app.go = Some(Go::New);
                     }
                 });
             });

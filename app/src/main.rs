@@ -11,8 +11,10 @@ mod job;
 mod prefs;
 mod review;
 mod settings;
+mod state;
 mod theme;
 mod thumbs;
+mod updates;
 mod widgets;
 mod wizard;
 

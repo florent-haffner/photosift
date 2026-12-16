@@ -6,10 +6,10 @@ use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, 
 use egui_phosphor::regular as ph;
 use photosift_core::review::{self, Item};
 
-use crate::app::Shared;
 use crate::fonts::{Weight, font, text};
 use crate::format;
 use crate::i18n::{t, tf};
+use crate::state::Shared;
 use crate::theme::{decision_color, palette};
 use crate::thumbs;
 use crate::widgets::{caption, overlay_chip, secondary_button};

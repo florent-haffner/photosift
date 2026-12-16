@@ -3,13 +3,12 @@
 use egui::{Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Ui, vec2};
 use egui_phosphor::regular as ph;
 
-use crate::app::{Screen, Shared};
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::t;
+use crate::state::{Go, Shared};
 use crate::theme::{palette, status_color};
 use crate::widgets::{caption, card, chip, primary_button};
-use crate::{job, wizard};
 
 pub fn ui(app: &mut Shared, ui: &mut Ui) {
     let p = palette(ui.ctx());
@@ -25,7 +24,7 @@ pub fn ui(app: &mut Shared, ui: &mut Ui) {
                 ui.label(text(t("lead"), 16.0, Weight::Regular).color(p.muted));
                 ui.add_space(16.0);
                 if primary_button(ui, &format!("{}  →", t("start")), true).clicked() {
-                    app.go = Some(Screen::New(Box::new(wizard::Wizard::new(app))));
+                    app.go = Some(Go::New);
                 }
                 if let Some(s) = app.system()
                     && !s.claude_ok()
@@ -99,7 +98,7 @@ pub fn ui(app: &mut Shared, ui: &mut Ui) {
                     ui.painter().rect_filled(row.rect, CornerRadius::same(12), p.surface_hover.gamma_multiply(0.6));
                 }
                 if row.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    app.go = Some(Screen::Job(Box::new(job::JobView::new(&job.id))));
+                    app.go = Some(Go::Job(job.id.clone()));
                 }
             }
         });

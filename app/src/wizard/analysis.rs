@@ -5,10 +5,10 @@ use egui_phosphor::regular as ph;
 use photosift_core::config::CATEGORIES;
 use photosift_core::prefilter;
 
-use crate::app::Shared;
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::{t, tf};
+use crate::state::Shared;
 use crate::theme::palette;
 use crate::widgets::{caption, card, choice, primary_button, progress_bar, segmented};
 
@@ -132,7 +132,7 @@ impl Wizard {
     }
 
     /// The local model is not on this machine yet: offer to download it, show the progress.
-    pub(super) fn model_card(&mut self, app: &mut Shared, ui: &mut Ui, s: &crate::app::System) {
+    pub(super) fn model_card(&mut self, app: &mut Shared, ui: &mut Ui, s: &crate::state::System) {
         let d = prefilter::download_state();
         card(ui).show(ui, |ui| {
             ui.set_width(ui.available_width());

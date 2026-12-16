@@ -3,10 +3,10 @@
 use egui::{Align, Color32, CornerRadius, Key, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, vec2};
 use egui_phosphor::regular as ph;
 
-use crate::app::Shared;
 use crate::fonts::{Weight, font, text};
 use crate::format;
 use crate::i18n::{t, tf};
+use crate::state::Shared;
 use crate::theme::{decision_color, palette};
 use crate::thumbs;
 use crate::widgets::{caption, secondary_button};

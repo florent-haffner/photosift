@@ -1,103 +1,28 @@
 //! The window: ambient background, top bar (Claude status, settings, theme, language), the current screen, toasts.
 
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::Arc;
 
 use egui::{Align, Align2, Color32, CornerRadius, Layout, Margin, Sense, Stroke, Ui, vec2};
 use egui_phosphor::regular as ph;
 use photosift_core::jobs::JobManager;
-use photosift_core::{prefilter, vision};
-use serde_json::Value;
 
 use crate::fonts::{Weight, text};
 use crate::i18n::{self, t};
 use crate::prefs::Prefs;
-use crate::settings::{SettingsView, Updates};
+use crate::settings::SettingsView;
+use crate::state::{Go, Shared};
 use crate::theme::{self, palette};
-use crate::thumbs::Thumbs;
 use crate::widgets::{chip, icon_button, segmented};
 use crate::{home, job, wizard};
 
 /// Height reserved at the top of the window for the macOS traffic lights (transparent title bar).
 pub const TITLEBAR_INSET: f32 = if cfg!(target_os = "macos") { 26.0 } else { 0.0 };
 
-/// What the machine offers: Claude sign-in, the local model and GPU, ffmpeg.
-#[derive(Clone, Debug, Default)]
-pub struct System {
-    pub claude: Value,
-    pub prefilter: Value,
-    pub ffmpeg: bool,
-}
-
-impl System {
-    pub fn claude_ok(&self) -> bool {
-        self.claude["ok"].as_bool().unwrap_or(false)
-    }
-    pub fn model_available(&self) -> bool {
-        self.prefilter["available"].as_bool().unwrap_or(false)
-    }
-    pub fn ollama_models(&self) -> Vec<String> {
-        self.prefilter["ollama"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|m| m.as_str().map(str::to_string))
-            .collect()
-    }
-}
-
 pub enum Screen {
     Home,
     New(Box<wizard::Wizard>),
     Job(Box<job::JobView>),
     Settings(Box<SettingsView>),
-}
-
-/// Everything the screens share.
-pub struct Shared {
-    pub jobs: Arc<JobManager>,
-    pub prefs: Prefs,
-    system: Arc<Mutex<Option<System>>>,
-    pub thumbs: Thumbs,
-    /// A newer release on GitHub, and its download.
-    pub updates: Updates,
-    toast: Option<(String, bool, Instant)>,
-    /// Navigation asked for while drawing, applied at the end of the frame.
-    pub go: Option<Screen>,
-}
-
-impl Shared {
-    pub fn system(&self) -> Option<System> {
-        self.system.lock().unwrap().clone()
-    }
-
-    /// Clear it to show « checking… » until [`Self::refresh_system`] answers.
-    pub fn system_slot(&self) -> std::sync::MutexGuard<'_, Option<System>> {
-        self.system.lock().unwrap()
-    }
-
-    /// Ask Claude's CLI, the model folder and Ollama again (a second or two, in the background).
-    pub fn refresh_system(&self, ctx: &egui::Context) {
-        let slot = self.system.clone();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let s = System {
-                claude: vision::status(),
-                prefilter: prefilter::status(),
-                ffmpeg: photosift_core::tools::ffmpeg_available(),
-            };
-            *slot.lock().unwrap() = Some(s);
-            ctx.request_repaint();
-        });
-    }
-
-    pub fn ffmpeg_missing(&self) -> bool {
-        self.system().is_some_and(|s| !s.ffmpeg)
-    }
-
-    pub fn toast(&mut self, msg: impl Into<String>, error: bool) {
-        self.toast = Some((msg.into(), error, Instant::now()));
-    }
 }
 
 /// `--screenshot FILE`: capture the window once it has settled, then quit (documentation, tests).
@@ -121,15 +46,7 @@ impl PhotoSift {
         let prefs = Prefs::load();
         i18n::set_french(prefs.lang == "fr");
         apply_theme(ctx, &prefs.theme);
-        let shared = Shared {
-            jobs,
-            prefs,
-            system: Default::default(),
-            thumbs: Thumbs::default(),
-            updates: Updates::default(),
-            toast: None,
-            go: None,
-        };
+        let shared = Shared::new(jobs, prefs);
         shared.refresh_system(ctx);
         if shared.prefs.check_updates && !photosift_core::update::disabled_by_env() {
             shared.updates.check(ctx);
@@ -172,7 +89,7 @@ impl PhotoSift {
                 .response
                 .interact(Sense::click());
             if brand.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                self.shared.go = Some(Screen::Home);
+                self.shared.go = Some(Go::Home);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let other = if i18n::is_french() { "EN" } else { "FR" };
@@ -191,7 +108,7 @@ impl PhotoSift {
                     self.shared.prefs.save();
                 }
                 if icon_button(ui, ph::GEAR_SIX, &t("settings")).clicked() {
-                    self.shared.go = Some(Screen::Settings(Box::default()));
+                    self.shared.go = Some(Go::Settings);
                 }
                 if let Some(r) = self.shared.updates.get().release
                     && chip(ui, &format!("{}  {}", ph::ARROW_CIRCLE_UP, r.version), p.accent)
@@ -200,7 +117,7 @@ impl PhotoSift {
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
                 {
-                    self.shared.go = Some(Screen::Settings(Box::default()));
+                    self.shared.go = Some(Go::Settings);
                 }
                 if let Some(s) = self.shared.system() {
                     let (label, color) =
@@ -212,7 +129,7 @@ impl PhotoSift {
                     };
                     let chip = chip(ui, &format!("●  {label}"), color).on_hover_text(hint).interact(Sense::click());
                     if chip.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        self.shared.go = Some(Screen::Settings(Box::default()));
+                        self.shared.go = Some(Go::Settings);
                     }
                 }
             });
@@ -285,8 +202,8 @@ impl eframe::App for PhotoSift {
             }
             self.screen = screen;
         });
-        if let Some(next) = self.shared.go.take() {
-            self.screen = next;
+        if let Some(go) = self.shared.go.take() {
+            self.screen = self.screen_for(go);
             self.shared.thumbs.clear();
             ctx.request_repaint();
         }
@@ -302,6 +219,15 @@ impl eframe::App for PhotoSift {
 }
 
 impl PhotoSift {
+    fn screen_for(&self, go: Go) -> Screen {
+        match go {
+            Go::Home => Screen::Home,
+            Go::New => Screen::New(Box::new(wizard::Wizard::new(&self.shared))),
+            Go::Job(id) => Screen::Job(Box::new(job::JobView::new(&id))),
+            Go::Settings => Screen::Settings(Box::default()),
+        }
+    }
+
     /// Start a cleanup of `path` with the last settings and show it (screenshots of the progress).
     pub fn start(&mut self, path: String) {
         let mut settings = self.shared.prefs.last.clone().unwrap_or_default();

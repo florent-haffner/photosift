@@ -124,7 +124,9 @@ The interface is in egui (immediate-mode rendering on the GPU, identical on the 
 | Module | Role |
 |---|---|
 | `app.rs` | The window: colour halos in the background, top bar (Claude, update available, settings, theme, language), navigation, notifications, `--screenshot` |
-| `settings.rs` | Settings: access to Claude (subscription or API key, test, removal), updates (check at launch, download, restart), about |
+| `state.rs` | What the screens share (`Shared`: preferences, jobs, thumbnails, what the machine offers, notifications) and `Go`, the screen a screen asks for: `app.rs` builds it at the end of the frame, so no screen depends on the window or on another screen |
+| `settings.rs` | Settings: access to Claude (subscription or API key, test, removal), updates, about |
+| `updates.rs` | Updates in the background: check at launch, download, install, restart |
 | `home.rs` | Home and recent cleanups |
 | `wizard/` | Three-step wizard, one file each: `source.rs` (native `rfd` picker, places from `core::places`, SMB mounting), `backup.rs`, `analysis.rs` (Claude, local model and its download, categories) |
 | `job.rs` | Progress (steps, log, contents of the library), result and cancellation |
