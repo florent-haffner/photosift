@@ -3,6 +3,7 @@
 //! around this crate.
 
 pub mod backup;
+pub mod camera;
 pub mod catalog;
 pub mod config;
 pub mod db;

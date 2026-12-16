@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::raw;
+use crate::camera;
 
 mod dates;
 mod images;
@@ -28,7 +28,7 @@ pub fn kind_of(name: &str) -> Option<&'static str> {
     let ext = ext_of(name);
     if IMAGE_EXT.contains(&ext.as_str()) {
         Some("image")
-    } else if raw::RAW_FORMATS.iter().any(|(e, _)| *e == ext) {
+    } else if camera::RAW_FORMATS.iter().any(|(e, _)| *e == ext) {
         Some("raw")
     } else if VIDEO_EXT.contains(&ext.as_str()) {
         Some("video")
