@@ -6,10 +6,9 @@ use egui::{Align, Layout, Ui};
 use egui_phosphor::regular as ph;
 use photosift_core::config::JobSettings;
 
-use crate::app::{Screen, Shared};
 use crate::fonts::{Weight, text};
 use crate::i18n::t;
-use crate::job;
+use crate::state::{Go, Shared};
 use crate::theme::palette;
 use crate::widgets::{card, primary_button, secondary_button};
 
@@ -89,7 +88,7 @@ impl Wizard {
             ui.horizontal(|ui| {
                 if secondary_button(ui, ph::ARROW_LEFT, &t("back")).clicked() {
                     if self.step == 0 {
-                        app.go = Some(Screen::Home);
+                        app.go = Some(Go::Home);
                     } else {
                         self.step -= 1;
                     }
@@ -121,7 +120,7 @@ impl Wizard {
         app.prefs.last = Some(settings.clone());
         app.prefs.save();
         match app.jobs.create(settings, crate::i18n::lang()) {
-            Ok(job) => app.go = Some(Screen::Job(Box::new(job::JobView::new(&job.id)))),
+            Ok(job) => app.go = Some(Go::Job(job.id.clone())),
             Err(e) => {
                 app.toast(format!("{e:#}"), true);
                 self.starting = false;

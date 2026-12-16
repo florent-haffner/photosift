@@ -9,10 +9,10 @@ use egui_phosphor::regular as ph;
 use photosift_core::pipeline::Ctx;
 use photosift_core::review::{self, Filter, Item, Period, Totals};
 
-use crate::app::Shared;
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::t;
+use crate::state::Shared;
 use crate::theme::{decision_color, palette};
 use crate::widgets::{caption, card, primary_button};
 

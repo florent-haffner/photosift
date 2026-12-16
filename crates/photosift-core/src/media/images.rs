@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Result, anyhow};
 use image::{RgbImage, imageops};
 
-use crate::raw;
+use crate::camera::camera_name;
 use crate::tools;
 
 use super::*;
@@ -21,7 +21,7 @@ pub fn read_image(data: &[u8], name: &str, path: Option<&Path>) -> Result<(Optio
         if f.taken_at.is_some() {
             info.date_source = "exif";
         }
-        info.camera = raw::camera_name(&f.make, &f.model);
+        info.camera = camera_name(&f.make, &f.model);
         info.software = f.software;
         info.user_comment = f.user_comment;
         info.orientation = f.orientation;

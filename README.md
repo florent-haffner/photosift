@@ -197,6 +197,7 @@ crates/photosift-core/src/
   prefilter/     SigLIP: model and download, embeddings (ONNX Runtime, WebGPU), learned head; Ollama
   media/         dates, metadata, images (HEIC, downscaling, JPEG), video (ffmpeg)
   raw.rs         RAW: metadata and embedded preview; imageio.rs: ImageIO on Mac (HEIC, AVIF, RAW)
+  camera.rs      RAW extensions by brand, camera names
   sources.rs     access to a library's files; places.rs: what the folder picker offers
   xmp.rs         ratings, rejections, labels and edits read from the XMP (Lightroom, Capture One, darktable)
   heuristics.rs  screenshots, sharpness, uniform images, dHash; backup.rs: verified zip / 7z

@@ -110,7 +110,7 @@ version 0.2, here without a dependency.
 | **Local VLM** | Ollama's HTTP API (`/api/generate`, base64 image, temperature 0), for example `qwen3.6:27b` | Uses the models already installed |
 | **JPEG** | `jpeg-decoder` with DCT downscaling (1/2, 1/4, 1/8) down to 1,280 px, `fast_image_resize` (SIMD), `jpeg-encoder` | Downscaled decoding avoids decompressing 12 Mpx to keep 1.6 |
 | **HEIC / AVIF** | macOS: ImageIO (hardware decoder). Linux: `heif-dec` / `heif-convert` (libheif-examples package), or libheif linked with the `heif` feature. Windows and fallback: ffmpeg | libheif ≥ 1.18, required by `libheif-rs`, is not yet in common distributions |
-| **RAW** | In-house reader: TIFF metadata and CR3 ISO-BMFF boxes, largest embedded JPEG (SOF0 to SOF2); ImageIO as a fallback on macOS | No C library to ship; see `raw.rs` |
+| **RAW** | In-house reader: TIFF metadata and CR3 ISO-BMFF boxes, largest embedded JPEG (SOF0 to SOF2); ImageIO as a fallback on macOS | No C library to ship; see `raw.rs`; `camera.rs` lists the RAW extensions by brand and names the camera |
 | **XMP** (Lightroom, Camera Raw, Capture One, darktable) | `xmp.rs`: `.xmp` sidecar of a RAW (`IMG.xmp`) or of a file (`IMG.JPG.xmp`), otherwise a packet embedded in the first 512 KB. Rating (−1 to 5), label, edits (non-zero `crs:` settings, crop, white balance, local corrections), software. Read at each cleanup, never taken from memory. A rated, rejected or edited photo gets the matching decision in `organise` and is sent neither to pre-sorting nor to Claude; the sidecar follows its photo in `apply` and `undo` | The user's choice in their software is safer than an estimate. No XML library: the useful fields are simple attributes or elements |
 | **EXIF** | `kamadak-exif` (JPEG, HEIF, PNG, WebP, TIFF) | Pure Rust |
 | **Video** | `ffprobe` / `ffmpeg` as subprocesses; Synology `@eaDir` thumbnails as a fallback | |
@@ -124,7 +124,9 @@ The interface is in egui (immediate-mode rendering on the GPU, identical on the 
 | Module | Role |
 |---|---|
 | `app.rs` | The window: colour halos in the background, top bar (Claude, update available, settings, theme, language), navigation, notifications, `--screenshot` |
-| `settings.rs` | Settings: access to Claude (subscription or API key, test, removal), updates (check at launch, download, restart), about |
+| `state.rs` | What the screens share (`Shared`: preferences, jobs, thumbnails, what the machine offers, notifications) and `Go`, the screen a screen asks for: `app.rs` builds it at the end of the frame, so no screen depends on the window or on another screen |
+| `settings.rs` | Settings: access to Claude (subscription or API key, test, removal), updates, about |
+| `updates.rs` | Updates in the background: check at launch, download, install, restart |
 | `home.rs` | Home and recent cleanups |
 | `wizard/` | Three-step wizard, one file each: `source.rs` (native `rfd` picker, places from `core::places`, SMB mounting), `backup.rs`, `analysis.rs` (Claude, local model and its download, categories) |
 | `job.rs` | Progress (steps, log, contents of the library), result and cancellation |

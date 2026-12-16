@@ -3,10 +3,10 @@
 use egui::{Align, Layout, RichText, Ui};
 use serde_json::json;
 
-use crate::app::Shared;
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::{t, tf};
+use crate::state::Shared;
 use crate::theme::palette;
 use crate::widgets::{danger_button, primary_button, secondary_button};
 

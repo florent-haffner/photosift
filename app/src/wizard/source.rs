@@ -6,10 +6,10 @@ use egui::{RichText, Ui};
 use egui_phosphor::regular as ph;
 use photosift_core::places;
 
-use crate::app::Shared;
 use crate::fonts::{Weight, text};
 use crate::format;
 use crate::i18n::{t, tf};
+use crate::state::Shared;
 use crate::theme::palette;
 use crate::widgets::{caption, primary_button, secondary_button, segmented};
 
