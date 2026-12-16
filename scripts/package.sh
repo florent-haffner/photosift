@@ -12,6 +12,8 @@ case "$(uname -s)" in
   *) os=windows ;;
 esac
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# Home folder paths (sources, cargo registry) become `~` in the binaries: none ships with the installers.
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=~"
 cargo build --release -p photosift-app ${features:+--features "$features"}
 # The ONNX Runtime build leaves the GPU library next to the binaries; stage it where the configs look.
 mkdir -p target/release/gpu
